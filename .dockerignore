@@ -1,0 +1,9 @@
+node_modules
+*/node_modules
+.git
+.gitignore
+dist
+frontend/dist
+.env
+.DS_Store
+npm-debug.log*

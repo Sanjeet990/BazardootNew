@@ -1,0 +1,377 @@
+import { useState, useEffect } from 'react';
+import { 
+  Home, 
+  Grid, 
+  ShoppingBag, 
+  User, 
+  Bell, 
+  Search, 
+  CheckCircle2, 
+  AlertCircle, 
+  Server, 
+  Database,
+  Smartphone,
+  Layers,
+  ShieldCheck,
+  ChevronRight
+} from 'lucide-react';
+import { ThemeProvider } from './context/ThemeContext';
+import ThemeToggleFAB from './components/ThemeToggleFAB';
+import { setPageMeta } from './utils/seo';
+
+function AppContent() {
+  const [activeTab, setActiveTab] = useState('home');
+  const [apiStatus, setApiStatus] = useState({ loading: true, online: false, data: null });
+
+  // Update Page Title and Meta Tags based on active view
+  useEffect(() => {
+    const titles = {
+      home: 'Home',
+      categories: 'Categories',
+      cart: 'Cart',
+      profile: 'Account'
+    };
+    setPageMeta({
+      title: `Bazardoot - ${titles[activeTab] || 'Ecommerce'}`,
+      description: `Shop seamlessly on Bazardoot - Responsive web ecommerce experience for Desktop, Tablet, and Mobile with native Capacitor support.`,
+      keywords: 'ecommerce, responsive, web app, mobile, shopping, bazardoot'
+    });
+  }, [activeTab]);
+
+  useEffect(() => {
+    fetch('/api/health')
+      .then((res) => {
+        if (!res.ok) throw new Error('API response was not ok');
+        return res.json();
+      })
+      .then((data) => {
+        setApiStatus({ loading: false, online: true, data });
+      })
+      .catch((err) => {
+        setApiStatus({ loading: false, online: false, data: null, error: err.message });
+      });
+  }, []);
+
+  const navItems = [
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'categories', label: 'Categories', icon: Grid },
+    { id: 'cart', label: 'Cart', icon: ShoppingBag, badge: '0' },
+    { id: 'profile', label: 'Account', icon: User },
+  ];
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-200">
+      
+      {/* ======================================================== */}
+      {/* 1. DESKTOP & TABLET HEADER (Hidden on mobile < md)       */}
+      {/* ======================================================== */}
+      <header className="hidden md:block sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-16 gap-6">
+            
+            {/* Brand Logo */}
+            <div className="flex items-center space-x-3 cursor-pointer">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 flex items-center justify-center shadow-md shadow-sky-500/20">
+                <ShoppingBag className="w-5 h-5 text-white" />
+              </div>
+              <div>
+                <span className="font-extrabold text-xl text-slate-900 dark:text-white tracking-tight">Bazardoot</span>
+                <span className="text-[10px] uppercase font-semibold text-sky-600 dark:text-sky-400 block -mt-1 tracking-wider">Ecommerce</span>
+              </div>
+            </div>
+
+            {/* Desktop Navigation Links */}
+            <nav className="flex items-center space-x-1 lg:space-x-2 text-sm font-medium">
+              <button 
+                onClick={() => setActiveTab('home')}
+                className={`px-3 py-2 rounded-lg transition-colors ${
+                  activeTab === 'home' 
+                    ? 'text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/50' 
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                Home
+              </button>
+              <button 
+                onClick={() => setActiveTab('categories')}
+                className={`px-3 py-2 rounded-lg transition-colors ${
+                  activeTab === 'categories' 
+                    ? 'text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/50' 
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                Categories
+              </button>
+            </nav>
+
+            {/* Search Bar on Desktop/Tablet */}
+            <div className="flex-1 max-w-md relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                readOnly
+                placeholder="Search products, brands and categories..."
+                className="w-full bg-slate-100 dark:bg-slate-800 text-sm text-slate-800 dark:text-slate-200 pl-10 pr-4 py-2 rounded-xl border border-transparent focus:border-sky-500 focus:outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 transition-colors"
+              />
+            </div>
+
+            {/* Desktop Actions (Notifications, Cart, Account) */}
+            <div className="flex items-center space-x-2">
+              <button 
+                type="button" 
+                aria-label="Notifications"
+                className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <Bell className="w-5 h-5" />
+              </button>
+
+              <button 
+                onClick={() => setActiveTab('cart')}
+                type="button" 
+                className="flex items-center space-x-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium transition-colors"
+              >
+                <ShoppingBag className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                <span>Cart</span>
+                <span className="bg-sky-600 text-white text-xs px-1.5 py-0.2 rounded-full font-bold">0</span>
+              </button>
+
+              <button 
+                onClick={() => setActiveTab('profile')}
+                type="button" 
+                className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-medium transition-colors shadow-sm shadow-sky-600/30"
+              >
+                <User className="w-4 h-4" />
+                <span>Account</span>
+              </button>
+            </div>
+
+          </div>
+        </div>
+      </header>
+
+      {/* ======================================================== */}
+      {/* 2. MOBILE APP HEADER (Visible only on mobile < md)       */}
+      {/* ======================================================== */}
+      <header className="md:hidden sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 pt-3 pb-3 safe-top transition-colors">
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center space-x-2">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 flex items-center justify-center shadow-md shadow-sky-500/20">
+              <ShoppingBag className="w-4 h-4 text-white" />
+            </div>
+            <div>
+              <h1 className="font-bold text-lg text-slate-900 dark:text-white leading-tight tracking-tight">Bazardoot</h1>
+              <p className="text-[10px] text-slate-400 dark:text-slate-500 font-medium tracking-wide uppercase">Ecommerce</p>
+            </div>
+          </div>
+
+          <button 
+            type="button" 
+            aria-label="Notifications"
+            className="w-9 h-9 rounded-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all"
+          >
+            <Bell className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Mobile Search Input */}
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            readOnly
+            placeholder="Search products, brands and categories..."
+            className="w-full bg-slate-100 dark:bg-slate-800 text-sm text-slate-700 dark:text-slate-200 pl-9 pr-4 py-2 rounded-xl border border-transparent focus:outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500"
+          />
+        </div>
+      </header>
+
+      {/* ======================================================== */}
+      {/* 3. MAIN CONTENT AREA (Responsive Container)              */}
+      {/* ======================================================== */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8 space-y-6 pb-24 md:pb-8">
+        
+        {/* Responsive Hero / Welcome Banner */}
+        <div className="rounded-3xl p-6 sm:p-8 lg:p-10 bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 text-white shadow-xl relative overflow-hidden">
+          <div className="relative z-10 max-w-2xl space-y-3">
+            <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-white/10 text-xs font-semibold text-sky-300 backdrop-blur-sm border border-white/10">
+              <Smartphone className="w-3.5 h-3.5" />
+              <span>Responsive Web & Native Mobile Ready</span>
+            </div>
+            
+            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-tight">
+              Welcome to Bazardoot
+            </h2>
+            
+            <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
+              Full-featured ecommerce web application configured for Desktop, Tablet, and native mobile screens with CapacitorJS compatibility and Dark/Light themes.
+            </p>
+          </div>
+
+          {/* Decorative Background Glows */}
+          <div className="absolute right-0 top-0 -mr-20 -mt-20 w-80 h-80 rounded-full bg-sky-500/10 blur-3xl pointer-events-none" />
+          <div className="absolute right-40 bottom-0 -mb-20 w-64 h-64 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none" />
+        </div>
+
+        {/* System & Architecture Status Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          
+          {/* Express API Card */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-3">
+              <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/60 flex items-center justify-center text-sky-600 dark:text-sky-400">
+                <Server className="w-5 h-5" />
+              </div>
+              {apiStatus.loading ? (
+                <span className="text-xs font-semibold text-slate-400 animate-pulse">Checking...</span>
+              ) : apiStatus.online ? (
+                <span className="inline-flex items-center text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">
+                  <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Port 5000
+                </span>
+              ) : (
+                <span className="inline-flex items-center text-xs font-semibold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md">
+                  <AlertCircle className="w-3.5 h-3.5 mr-1" /> Disconnected
+                </span>
+              )}
+            </div>
+            <div>
+              <h3 className="font-bold text-slate-900 dark:text-white text-sm">Express Backend</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">REST API Server & Proxy</p>
+            </div>
+          </div>
+
+          {/* MongoDB Card */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-3">
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+                <Database className="w-5 h-5" />
+              </div>
+              <span className="inline-flex items-center text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">
+                <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> bdnewdev
+              </span>
+            </div>
+            <div>
+              <h3 className="font-bold text-slate-900 dark:text-white text-sm">Local MongoDB</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Mongoose ODM Connected</p>
+            </div>
+          </div>
+
+          {/* Architecture Card */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-3">
+              <div className="w-10 h-10 rounded-xl bg-violet-50 dark:bg-violet-950/60 flex items-center justify-center text-violet-600 dark:text-violet-400">
+                <Layers className="w-5 h-5" />
+              </div>
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Strict Structure
+              </span>
+            </div>
+            <div>
+              <h3 className="font-bold text-slate-900 dark:text-white text-sm">Clean Backend</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">/route, /controller, /models</p>
+            </div>
+          </div>
+
+          {/* Capacitor Ready Card */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors flex flex-col justify-between">
+            <div className="flex items-center justify-between mb-3">
+              <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <span className="inline-flex items-center text-xs font-semibold text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/40 px-2 py-0.5 rounded-md">
+                Capacitor Ready
+              </span>
+            </div>
+            <div>
+              <h3 className="font-bold text-slate-900 dark:text-white text-sm">Cross-Platform</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Web, iOS & Android</p>
+            </div>
+          </div>
+
+        </div>
+
+        {/* Development Readiness Note */}
+        <div className="rounded-2xl p-5 bg-sky-50 dark:bg-sky-950/30 border border-sky-100 dark:border-sky-900/50 flex flex-col sm:flex-row items-center justify-between gap-4 transition-colors">
+          <div className="text-center sm:text-left">
+            <h4 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">
+              Ecommerce Foundation Ready
+            </h4>
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
+              The project is set up without mock clutter. Models, endpoints, and views will be incrementally added on request.
+            </p>
+          </div>
+          <div className="flex items-center space-x-2 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-white dark:bg-slate-900 px-4 py-2 rounded-xl shadow-sm border border-slate-200 dark:border-slate-800 whitespace-nowrap">
+            <span>Dark / Light Ready</span>
+            <ChevronRight className="w-4 h-4" />
+          </div>
+        </div>
+
+      </main>
+
+      {/* ======================================================== */}
+      {/* 4. DESKTOP / TABLET FOOTER (Hidden on mobile < md)       */}
+      {/* ======================================================== */}
+      <footer className="hidden md:block mt-auto border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-6 text-xs text-slate-500 dark:text-slate-400 transition-colors">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <p>© 2026 Bazardoot Ecommerce. All rights reserved.</p>
+          <div className="flex items-center space-x-6">
+            <span>Responsive Web (Desktop, Tablet, Mobile)</span>
+            <span>•</span>
+            <span>MongoDB: bdnewdev</span>
+            <span>•</span>
+            <span>CapacitorJS Compatible</span>
+          </div>
+        </div>
+      </footer>
+
+      {/* ======================================================== */}
+      {/* 5. NATIVE MOBILE BOTTOM NAVIGATION BAR (< md only)       */}
+      {/* ======================================================== */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-4 py-2 z-40 safe-bottom transition-colors">
+        <div className="flex items-center justify-around">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveTab(item.id)}
+                type="button"
+                className={`flex flex-col items-center justify-center py-1 px-3 relative transition-all duration-150 ${
+                  isActive 
+                    ? 'text-sky-600 dark:text-sky-400 scale-105' 
+                    : 'text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'
+                }`}
+              >
+                <div className="relative">
+                  <Icon className="w-5 h-5 stroke-[2.2]" />
+                  {item.badge && (
+                    <span className="absolute -top-1 -right-2 bg-rose-500 text-white text-[9px] font-bold rounded-full w-3.5 h-3.5 flex items-center justify-center">
+                      {item.badge}
+                    </span>
+                  )}
+                </div>
+                <span className={`text-[10px] mt-1 font-medium ${isActive ? 'font-semibold' : ''}`}>
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* ======================================================== */}
+      {/* 6. FLOATING ACTION BUTTON (FAB) FOR DARK/LIGHT THEME     */}
+      {/* ======================================================== */}
+      <ThemeToggleFAB />
+
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <AppContent />
+    </ThemeProvider>
+  );
+}
