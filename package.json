@@ -7,6 +7,9 @@
     "dev": "concurrently --kill-others-on-fail -n \"BACKEND,FRONTEND\" -c \"blue,magenta\" \"npm run dev:backend\" \"npm run dev:frontend\"",
     "dev:backend": "npm --prefix backend run dev",
     "dev:frontend": "npm --prefix frontend run dev",
+    "migrate:up": "npm --prefix backend run migrate:up",
+    "migrate:down": "npm --prefix backend run migrate:down",
+    "migrate:status": "npm --prefix backend run migrate:status",
     "install:all": "npm install && npm --prefix backend install && npm --prefix frontend install",
     "build": "npm --prefix frontend run build",
     "start": "npm --prefix backend start"

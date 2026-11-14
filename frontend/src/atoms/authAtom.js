@@ -1,0 +1,233 @@
+import { useEffect, useCallback } from 'react';
+import { atom, useAtomState } from '@zedux/react';
+import apiClient from '../utils/apiClient';
+
+const getInitialUser = () => {
+  return apiClient.getUser();
+};
+
+const getInitialActiveRole = () => {
+  const user = apiClient.getUser();
+  const stored = localStorage.getItem('bd_active_role');
+  if (user && user.roles && stored && user.roles.includes(stored)) {
+    return stored;
+  }
+  return 'customer';
+};
+
+// Zedux Atomic state for global authentication
+export const authAtom = atom('auth', () => ({
+  user: getInitialUser(),
+  loading: true,
+  activeRole: getInitialActiveRole(),
+}));
+
+export function useAuth() {
+  const [authState, setAuthState] = useAtomState(authAtom);
+  const { user, loading, activeRole } = authState;
+
+  const switchRole = useCallback((newRole) => {
+    localStorage.setItem('bd_active_role', newRole);
+    setAuthState((prev) => ({
+      ...prev,
+      activeRole: newRole,
+    }));
+    return newRole;
+  }, [setAuthState]);
+
+  // Synchronize session on expired auth event
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setAuthState({
+        user: null,
+        loading: false,
+        activeRole: 'customer',
+      });
+      localStorage.removeItem('bd_active_role');
+    };
+
+    window.addEventListener('bd:auth_session_expired', handleSessionExpired);
+    return () => {
+      window.removeEventListener('bd:auth_session_expired', handleSessionExpired);
+    };
+  }, [setAuthState]);
+
+  // Check current session on mount via ApiClient
+  useEffect(() => {
+    let isMounted = true;
+
+    async function checkSession() {
+      try {
+        const response = await apiClient.get('/api/auth/me');
+        const currentUser = response.data?.data?.user;
+
+        if (currentUser && isMounted) {
+          apiClient.setTokens({ user: currentUser });
+          const stored = localStorage.getItem('bd_active_role');
+          const validRole =
+            stored && currentUser.roles?.includes(stored)
+              ? stored
+              : currentUser.roles?.find((r) => r !== 'customer') || 'customer';
+
+          setAuthState({
+            user: currentUser,
+            loading: false,
+            activeRole: validRole,
+          });
+          localStorage.setItem('bd_active_role', validRole);
+        } else if (isMounted) {
+          setAuthState((prev) => ({ ...prev, loading: false }));
+        }
+      } catch (error) {
+        if (isMounted) {
+          setAuthState({
+            user: null,
+            loading: false,
+            activeRole: 'customer',
+          });
+          apiClient.clearTokens();
+          localStorage.removeItem('bd_active_role');
+        }
+      }
+    }
+
+    checkSession();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [setAuthState]);
+
+  // 1. Password Login
+  const loginWithPassword = async (identifier, password) => {
+    try {
+      const response = await apiClient.post('/api/auth/login', { identifier, password });
+      const responseData = response.data?.data || response.data;
+      const authenticatedUser = responseData?.user;
+
+      apiClient.setTokens({
+        accessToken: responseData?.accessToken,
+        refreshToken: responseData?.refreshToken,
+        user: authenticatedUser,
+      });
+
+      const defaultRole = authenticatedUser?.roles?.find((r) => r !== 'customer') || 'customer';
+      setAuthState({
+        user: authenticatedUser,
+        loading: false,
+        activeRole: defaultRole,
+      });
+      localStorage.setItem('bd_active_role', defaultRole);
+
+      return { ...response.data, user: authenticatedUser };
+    } catch (error) {
+      const message = error.response?.data?.message || error.message || 'Login failed';
+      throw new Error(message);
+    }
+  };
+
+  // 2. Send OTP
+  const sendOtp = async (identifier, type) => {
+    try {
+      const response = await apiClient.post('/api/auth/send-otp', { identifier, type });
+      return response.data;
+    } catch (error) {
+      const message = error.response?.data?.message || error.message || 'Failed to send OTP';
+      throw new Error(message);
+    }
+  };
+
+  // 3. Verify OTP & Login
+  const verifyOtp = async (identifier, type, otp, name) => {
+    try {
+      const response = await apiClient.post('/api/auth/verify-otp', {
+        identifier,
+        type,
+        otp,
+        name,
+      });
+      const responseData = response.data?.data || response.data;
+      const authenticatedUser = responseData?.user;
+
+      apiClient.setTokens({
+        accessToken: responseData?.accessToken,
+        refreshToken: responseData?.refreshToken,
+        user: authenticatedUser,
+      });
+
+      const defaultRole = authenticatedUser?.roles?.find((r) => r !== 'customer') || 'customer';
+      setAuthState({
+        user: authenticatedUser,
+        loading: false,
+        activeRole: defaultRole,
+      });
+      localStorage.setItem('bd_active_role', defaultRole);
+
+      return { ...response.data, user: authenticatedUser };
+    } catch (error) {
+      const message = error.response?.data?.message || error.message || 'OTP verification failed';
+      throw new Error(message);
+    }
+  };
+
+  // 4. Google Login
+  const loginWithGoogle = async (idToken) => {
+    try {
+      const response = await apiClient.post('/api/auth/google', { idToken });
+      const responseData = response.data?.data || response.data;
+      const authenticatedUser = responseData?.user;
+
+      apiClient.setTokens({
+        accessToken: responseData?.accessToken,
+        refreshToken: responseData?.refreshToken,
+        user: authenticatedUser,
+      });
+
+      const defaultRole = authenticatedUser?.roles?.find((r) => r !== 'customer') || 'customer';
+      setAuthState({
+        user: authenticatedUser,
+        loading: false,
+        activeRole: defaultRole,
+      });
+      localStorage.setItem('bd_active_role', defaultRole);
+
+      return { ...response.data, user: authenticatedUser };
+    } catch (error) {
+      const message = error.response?.data?.message || error.message || 'Google sign-in failed';
+      throw new Error(message);
+    }
+  };
+
+  // 5. Logout
+  const logout = async () => {
+    try {
+      await apiClient.post('/api/auth/logout');
+    } catch (e) {
+      console.error('Logout error:', e);
+    } finally {
+      setAuthState({
+        user: null,
+        loading: false,
+        activeRole: 'customer',
+      });
+      apiClient.clearTokens();
+      localStorage.removeItem('bd_active_role');
+    }
+  };
+
+  return {
+    user,
+    loading,
+    isAuthenticated: Boolean(user),
+    activeRole,
+    switchRole,
+    apiClient,
+    loginWithPassword,
+    sendOtp,
+    verifyOtp,
+    loginWithGoogle,
+    logout,
+  };
+}
+
+export default authAtom;

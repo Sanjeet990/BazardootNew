@@ -7,7 +7,7 @@ This document contains essential instructions and rules for Gemini (and any AI a
 ## 1. Project Overview & Tech Stack
 
 - **Application Type**: Full-stack Ecommerce Application (Web-First, Cross-Platform)
-- **Frontend**: React.js (JavaScript), Tailwind CSS, Lucide Icons, Vite
+- **Frontend**: React.js (JavaScript), Tailwind CSS, Zedux (`@zedux/react`), Lucide Icons (`lucide-react`), React-Toastify, Vite
   - **Web-First Responsiveness**: The application is a true web application on Desktop and Tablet (full-width layouts, desktop navigation, responsive grids). **NEVER wrap desktop views in an artificial phone frame or max-w-md mockup.**
   - **Native App Look on Mobile**: On mobile viewports (`< md`), the UI seamlessly transforms into a 100% full-screen native mobile application experience (app header, sticky bottom tab navigation, touch ergonomics, safe area support).
   - **No Zoom Allowed**: Mobile viewport strictly prevents pinch-to-zoom or double-tap zoom (`user-scalable=no`, `maximum-scale=1.0`, `touch-action: pan-x pan-y`).
@@ -15,6 +15,7 @@ This document contains essential instructions and rules for Gemini (and any AI a
   - **CapacitorJS Compatibility**: All frontend features and architecture must be 100% CapacitorJS compatible to run as a cross-platform mobile app (iOS/Android) alongside web.
 - **Backend**: Node.js, Express.js, MongoDB using Mongoose ODM.
 - **Database**: Local MongoDB. Database name is strictly `bdnewdev` (`mongodb://127.0.0.1:27017/bdnewdev`).
+- **Migrations**: `migrate-mongo` tool used for version-controlled database schema and seed migrations.
 - **Containerization**: Dockerfile (multi-stage production build) and `docker-compose.yml`.
 
 ---
@@ -47,27 +48,71 @@ This document contains essential instructions and rules for Gemini (and any AI a
      - Document `<title>` (e.g., `Bazardoot - <Page Name>`).
      - Standard header `<meta>` tags: `description`, `keywords`, Open Graph tags (`og:title`, `og:description`).
    - Use `setPageMeta({ title, description, keywords })` from `frontend/src/utils/seo.js`.
+6. **Modals & Confirmation Dialogs**:
+   - Any modal or user confirmation MUST be rendered as an accessible, themed modal box component (supporting both light and dark themes).
+   - **STRICTLY PROHIBITED**: Native browser JavaScript dialogs (e.g. `window.alert()`, `window.confirm()`, or `window.prompt()`) must NEVER be used.
+7. **User Feedback & Notifications (React-Toastify)**:
+   - Any success, error, warning, or informational message MUST use `react-toastify`. Integrate and trigger toasts via `toast.success()`, `toast.error()`, `toast.warning()`, and `toast.info()`.
+   - Toast notifications must be themed appropriately to match the active light/dark mode.
+8. **Iconography (Lucide React)**:
+   - All icons used anywhere in the application MUST be imported and rendered from `lucide-react`.
+   - Do NOT use arbitrary SVGs, FontAwesome, or other icon libraries when a Lucide icon is available.
+9. **Data Table Standards**:
+   - **Even/Odd Striping**: Tables by default MUST feature alternating row colors (e.g., `even:bg-slate-50 dark:even:bg-slate-800/50`).
+   - **Row Actions Dropdown**: Row actions MUST be positioned at the far right of the row using a triple-dot dropdown menu (`MoreVertical` or `MoreHorizontal` from `lucide-react`).
+   - **Pagination**: Default to **15 items per page**, with responsive pagination controls placed at the bottom of the table.
+   - **Search & Filter**: Every data table MUST include built-in search input and filtering options.
+10. **State Management (Zedux)**:
+   - **MANDATORY**: ALL application-wide or cross-component state management MUST use **Zedux** (`@zedux/react`) atoms and ecosystems.
+   - **STRICTLY PROHIBITED**: React Context API (`createContext`, `useContext`) is strictly forbidden for shared/global state and MUST NOT be used. Store all modular state in Zedux atoms (`frontend/src/atoms/`).
 
 ---
 
-## 3. CapacitorJS Compatibility Guidelines
+## 3. Role Hierarchy & Multi-Tier Architecture
 
-Every feature developed on the frontend must be engineered with **CapacitorJS** hybrid mobile app compatibility in mind:
+The application uses a flexible, multi-tier organizational role system:
 
-1. **Relative & Configurable API Calls**:
-   - Never hardcode `http://localhost:5000` inside frontend components.
-   - Use relative paths (`/api/...`) for web proxying, backed by environment variables (`VITE_API_BASE_URL`) so Capacitor native builds can direct requests to a live or configured backend host.
-2. **Capacitor-Friendly Storage & Auth**:
-   - Store session and auth tokens using web-compatible mechanisms (`localStorage` / standard cookies with Bearer token headers) that easily bridge to `@capacitor/preferences`.
-3. **Safe Area & Hardware Integration**:
-   - Respect mobile safe areas (`safe-top`, `safe-bottom`, `env(safe-area-inset-top)`, `env(safe-area-inset-bottom)`) for notches, status bars, and home indicators.
-   - Ensure back button handling, touch gestures, and modals do not break native mobile app navigation.
-4. **Fallback Handling**:
-   - When integrating native device features (e.g., camera, file upload, geolocation, notifications), write modular wrappers that gracefully support both standard Web APIs and Capacitor native plugins.
+1. **Hierarchy Tree**:
+   - **Super Admin** (`super_admin`, Level 100): Complete system oversight, global governance.
+   - **Admin** (`admin`, Level 90): Platform management, department supervision.
+   - **SPM** (`spm`, Level 80): State Project Manager (manages entire state operations, DPMs, state revenue).
+   - **DPM** (`dpm`, Level 70): District Project Manager (manages entire district operations, franchise onboarding).
+   - **Franchise** (`franchise`, Level 60): Local zone franchise, local deliveries, merchant coordination.
+   - **Seller** (`seller`, Level 50): Stores, products, local inventory, fulfillment.
+2. **Departmental Roles (Parallel Functional Groups)**:
+   - **Sales**: `sales_manager` (Level 65), `sales_executive` (Level 45).
+   - **Billing & Finance**: `billing_manager` (Level 65), `billing_executive` (Level 45).
+   - **Customer Support**: `customer_support_manager` (Level 65), `customer_support_agent` (Level 45).
+   - **Logistics**: `warehouse_manager` (Level 60), `delivery_partner` (Level 30).
+   - **Customers**: `customer` (Level 10).
+3. **Multiple Roles Support**:
+   - Users can hold multiple roles simultaneously (`roles: [String]`, `assignedRoles: [Object]` with department and state/district jurisdiction).
+4. **Strict RBAC & API Parity Enforcement**:
+   - Role-Based Access Control (RBAC) MUST be enforced across both Frontend and Backend layers.
+   - **Zero Trust UI**: Anything hidden, disabled, or restricted on the UI MUST also be strictly validated, authorized, and prohibited on the API side. UI security is only for user experience; backend API endpoints must independently enforce role authorization using middleware (`protect`, `restrictTo`). Never rely solely on client-side role checks.
+5. **Mandatory Customer Role**:
+   - Every single user account in the system MUST have the `customer` role assigned (`roles.includes('customer')`). Higher-tier roles (`super_admin`, `seller`, `admin`, `spm`, etc.) are held in addition to the base `customer` role.
 
 ---
 
-## 4. Strict Backend Directory Conventions
+## 4. Authentication & Security Architecture
+
+1. **Authentication Methods**:
+   - **Password Login**: Email or Mobile + salt-hashed password (bcryptjs with 10 salt rounds).
+   - **OTP Login**:
+     - Mobile OTP: MSG91 provider via `backend/utils/smsService.js`.
+     - Email OTP: Nodemailer SMTP via `backend/utils/emailService.js` and stored templates in `backend/templates/email/`.
+   - **Google Sign-In**: Firebase Admin SDK (`backend/config/firebase.js`) verifies client ID tokens.
+2. **Token Lifecycle & Storage**:
+   - **Access Token**: Short-lived (24 hours).
+   - **Refresh Token**: Long-lived (6 months / 180 days).
+   - Stored securely in `HttpOnly`, `SameSite: 'lax'` cookies (`bd_access_token`, `bd_refresh_token`).
+   - Also returned in JSON response to support Capacitor mobile apps.
+   - **Token Rotation**: Using a refresh token generates a new pair and revokes the old refresh token. Replay of a revoked token invalidates all user sessions.
+
+---
+
+## 5. Strict Backend Directory Conventions
 
 Whenever adding backend functionality, you **MUST** follow these exact folder names:
 
@@ -76,32 +121,33 @@ Whenever adding backend functionality, you **MUST** follow these exact folder na
 | **Routes** | `/backend/route/` | Every route file MUST be inside `/route` folder (singular). |
 | **Controllers** | `/backend/controller/` | Every controller file MUST be inside `/controller` folder (singular). |
 | **Models** | `/backend/models/` | Every Mongoose model MUST be inside `/models` folder (plural). |
-| **Config** | `/backend/config/` | Database and configuration setup. |
-
-### Adding a New Backend Feature Example
-When creating a feature (e.g., `Product`):
-1. **Model**: Create schema in `/backend/models/Product.js`
-2. **Controller**: Create controller functions in `/backend/controller/productController.js`
-3. **Route**: Create Express router in `/backend/route/productRoute.js`
-4. **Register**: Mount the router in `/backend/server.js` under `/api/products`
+| **Templates** | `/backend/templates/email/` | Email templates stored here. |
+| **Utils** | `/backend/utils/` | Reusable services (email, SMS, tokens). |
+| **Config** | `/backend/config/` | Database and third-party configs (Firebase, Mongo). |
 
 ---
 
-## 5. Environment Variables & Database Connection
+## 6. Database Migrations & Seeded Users
 
-- Development MongoDB Connection String:
-  ```env
-  PORT=5000
-  MONGODB_URI=mongodb://127.0.0.1:27017/bdnewdev
-  NODE_ENV=development
-  ```
-- File locations:
-  - Backend environment: `/backend/.env`
-  - Template: `/backend/.env.example`
+> [!IMPORTANT]
+> **STRICT DATABASE RULE**: Any and all database changes (schema updates, new collections, index creation, data transformations, seed records) MUST be carried out strictly through version-controlled database migrations using `migrate-mongo`. Direct manual database edits or un-migrated schema mutations are strictly prohibited.
+
+From the project root:
+
+- **`npm run migrate:up`**: Runs pending migrations.
+- **`npm run migrate:down`**: Reverts the last migration.
+- **`npm run migrate:status`**: Displays status of all migrations.
+- **Creating new migration**: Run `npx migrate-mongo create <migration-name>` inside the `backend` folder.
+
+### Initial Seeded Super Admin
+- **Email**: `sanjeet@admin.com`
+- **Mobile**: `7903003794`
+- **Password**: `12345` (stored salt-hashed with bcryptjs)
+- **Role**: `super_admin`
 
 ---
 
-## 6. Available Scripts
+## 7. Available Scripts
 
 From the project root:
 
@@ -110,33 +156,7 @@ From the project root:
   - Backend API: `http://localhost:5000`
 - **`npm run dev:backend`**: Runs backend only using `nodemon`.
 - **`npm run dev:frontend`**: Runs frontend only using Vite dev server.
+- **`npm run migrate:up`**: Runs database migrations.
 - **`npm run build`**: Builds production frontend bundle into `/frontend/dist`.
-- **`npm start`**: Starts production Express server (serves API and built frontend static assets).
+- **`npm start`**: Starts production Express server.
 - **`npm run install:all`**: Installs root, backend, and frontend dependencies.
-
----
-
-## 7. Docker Deployment
-
-- **Single Container Multi-Stage Build**:
-  ```bash
-  docker build -t bazardoot .
-  docker run -p 5000:5000 -e MONGODB_URI=mongodb://host.docker.internal:27017/bdnewdev bazardoot
-  ```
-- **Full Stack with Docker Compose** (includes MongoDB `bdnewdev`):
-  ```bash
-  docker compose up --build
-  ```
-
----
-
-## 8. Development Guidelines for Gemini
-
-1. **Incremental Feature Addition**: Do not introduce unrequested features or mock databases. Wait for user prompts to add models, endpoints, or UI screens.
-2. **Strict Folder Enforcement**: Never create routes outside `/backend/route`, controllers outside `/backend/controller`, or models outside `/backend/models`.
-3. **Database Consistency**: Always connect to database `bdnewdev`.
-4. **True Web Responsiveness**: Desktop and Tablet must be full-width, clean responsive web layouts. Mobile must be a full-bleed native app experience. Never use centered phone frame mockups on desktop.
-5. **Dark + Light Support**: Every component and page must support both dark and light modes.
-6. **No Zoom**: Always keep zooming disabled on mobile web (`user-scalable=no`).
-7. **Title & Meta Tags**: Any new page must dynamically set page title and header meta tags.
-8. **CapacitorJS Compatibility**: Design all frontend logic to be drop-in compatible with CapacitorJS mobile builds.

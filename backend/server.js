@@ -2,19 +2,36 @@ const express = require('express');
 const cors = require('cors');
 const morgan = require('morgan');
 const dotenv = require('dotenv');
+const cookieParser = require('cookie-parser');
 const path = require('path');
 const connectDB = require('./config/db');
+const { initFirebase } = require('./config/firebase');
 
-// Load environment variables
-dotenv.config();
+// Load environment variables (path relative to server.js)
+dotenv.config({ path: path.join(__dirname, '.env') });
 
 // Connect to Database
 connectDB();
 
+// Initialize Firebase Admin SDK
+initFirebase();
+
 const app = express();
 
 // Middleware
-app.use(cors());
+// Enable credentials for HttpOnly SameSite cookie support across web and Capacitor
+app.use(
+  cors({
+    origin: [
+      'http://localhost:3000',
+      'http://127.0.0.1:3000',
+      'capacitor://localhost',
+      'http://localhost',
+    ],
+    credentials: true,
+  })
+);
+app.use(cookieParser());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 if (process.env.NODE_ENV === 'development') {
@@ -27,14 +44,17 @@ if (process.env.NODE_ENV === 'development') {
 // - Controllers in /controller folder
 // - Models in /models folder
 const healthRoute = require('./route/healthRoute');
+const authRoute = require('./route/authRoute');
 
 app.use('/api/health', healthRoute);
+app.use('/api/auth', authRoute);
 
 // Root API route
 app.get('/api', (req, res) => {
   res.json({
     message: 'Welcome to Bazardoot Ecommerce API',
-    healthCheck: '/api/health'
+    healthCheck: '/api/health',
+    authEndpoints: '/api/auth',
   });
 });
 
@@ -42,7 +62,7 @@ app.get('/api', (req, res) => {
 if (process.env.NODE_ENV === 'production') {
   const frontendDist = path.join(__dirname, '../frontend/dist');
   app.use(express.static(frontendDist));
-  
+
   app.get('*', (req, res) => {
     res.sendFile(path.resolve(frontendDist, 'index.html'));
   });
@@ -52,7 +72,7 @@ if (process.env.NODE_ENV === 'production') {
     res.json({
       message: 'Bazardoot API server is running in development mode',
       frontendDevServer: 'http://localhost:3000',
-      healthCheck: '/api/health'
+      healthCheck: '/api/health',
     });
   });
 }
@@ -61,7 +81,8 @@ if (process.env.NODE_ENV === 'production') {
 app.use((err, req, res, next) => {
   console.error(err.stack);
   res.status(err.status || 500).json({
-    error: err.message || 'Internal Server Error'
+    status: 'error',
+    error: err.message || 'Internal Server Error',
   });
 });
 

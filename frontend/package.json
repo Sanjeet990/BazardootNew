@@ -10,9 +10,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@zedux/react": "^1.3.5",
+    "axios": "^1.21.1",
+    "firebase": "^13.3.0",
     "lucide-react": "^1.73.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-toastify": "^11.2.0"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",
