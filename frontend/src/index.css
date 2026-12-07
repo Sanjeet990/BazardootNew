@@ -42,3 +42,11 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Ensure Google Places Autocomplete dropdown appears above modals */
+.pac-container {
+  z-index: 9999 !important;
+  border-radius: 0.75rem;
+  margin-top: 4px;
+  font-family: inherit;
+}

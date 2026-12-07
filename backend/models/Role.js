@@ -57,6 +57,21 @@ const RoleSchema = new mongoose.Schema(
         trim: true,
       },
     ],
+    // Document types required for users onboarding into this role
+    requiredDocuments: [
+      {
+        _id: false,
+        code: {
+          type: String,
+          required: true,
+          trim: true,
+        },
+        isMandatory: {
+          type: Boolean,
+          default: true,
+        },
+      },
+    ],
     isActive: {
       type: Boolean,
       default: true,

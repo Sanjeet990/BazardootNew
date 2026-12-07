@@ -22,36 +22,62 @@ import { useTheme } from './atoms/themeAtom';
 import { useAuth } from './atoms/authAtom';
 import ThemeToggleFAB from './components/ThemeToggleFAB';
 import GoogleTranslateProvider from './components/GoogleTranslateProvider';
+import RoleSwitcherDropdown from './components/RoleSwitcherDropdown';
+import { ROLE_CONFIG } from './components/RoleSelectorModal';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
+import ContactUsPage from './pages/ContactUsPage';
+import AboutUsPage from './pages/AboutUsPage';
+import UserDetailsPage from './pages/UserDetailsPage';
+import BannedScreen from './components/BannedScreen';
 import { setPageMeta } from './utils/seo';
-import { ToastContainer } from 'react-toastify';
+import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
 function AppContent() {
-  const getTabFromUrl = () => {
+  const getRouteInfo = () => {
     const hash = window.location.hash.replace('#', '').trim();
-    if (['home', 'categories', 'cart', 'profile', 'login', 'dashboard'].includes(hash)) {
-      return hash;
+    if (hash.startsWith('user-details/')) {
+      const parts = hash.split('/');
+      return { tab: 'user-details', userId: parts[1] || '' };
     }
-    return 'home';
+    if (['home', 'categories', 'cart', 'profile', 'login', 'dashboard', 'contact', 'about', 'banned'].includes(hash)) {
+      return { tab: hash, userId: null };
+    }
+    return { tab: 'home', userId: null };
   };
 
-  const [activeTab, setActiveTab] = useState(getTabFromUrl);
+  const [routeInfo, setRouteInfo] = useState(getRouteInfo);
+  const activeTab = routeInfo.tab;
+  const targetUserId = routeInfo.userId;
+
   const [apiStatus, setApiStatus] = useState({ loading: true, online: false, data: null });
-  const { user, activeRole } = useAuth();
+  const { user, activeRole, switchRole, isBanned, bannedMessage, clearBanned, logout } = useAuth();
   const { theme } = useTheme();
 
   // Navigation with browser history sync
-  const navigateTo = (tab, replace = false) => {
-    setActiveTab(tab);
-    const targetHash = '#' + tab;
+  const navigateTo = (tab, replace = false, customUserId = null) => {
+    setRouteInfo({ tab, userId: customUserId });
+    const targetHash = tab === 'user-details' && customUserId ? `#user-details/${customUserId}` : `#${tab}`;
     if (window.location.hash !== targetHash) {
       if (replace) {
-        window.history.replaceState({ tab }, '', targetHash);
+        window.history.replaceState({ tab, userId: customUserId }, '', targetHash);
       } else {
-        window.history.pushState({ tab }, '', targetHash);
+        window.history.pushState({ tab, userId: customUserId }, '', targetHash);
       }
+    }
+  };
+
+  // Header role switcher handler
+  const handleHeaderRoleSwitch = (newRole) => {
+    if (newRole === activeRole) return;
+    switchRole(newRole);
+    toast.info(`Switched portal to ${ROLE_CONFIG[newRole]?.label || newRole}`);
+
+    if (newRole === 'customer') {
+      navigateTo('home', true);
+    } else {
+      navigateTo('dashboard', true);
     }
   };
 
@@ -69,8 +95,8 @@ function AppContent() {
   // Listen to browser Back/Forward navigation
   useEffect(() => {
     const handlePopState = () => {
-      const tab = getTabFromUrl();
-      setActiveTab(tab);
+      const info = getRouteInfo();
+      setRouteInfo(info);
     };
 
     window.addEventListener('popstate', handlePopState);
@@ -81,7 +107,7 @@ function AppContent() {
     };
   }, []);
 
-  // Auth Guard: If already logged in and visiting login page, redirect according to role
+  // Auth & RBAC Guard: If already logged in and visiting login page, redirect according to role
   useEffect(() => {
     if (user && activeTab === 'login') {
       if (activeRole === 'customer') {
@@ -91,21 +117,37 @@ function AppContent() {
       }
     }
 
-    // If not logged in and attempting to access dashboard, redirect to login
-    if (!user && activeTab === 'dashboard') {
+    // If not logged in and attempting to access dashboard or user details, redirect to login
+    if (!user && (activeTab === 'dashboard' || activeTab === 'user-details')) {
       navigateTo('login', true);
+    }
+
+    // STRICT RBAC GUARD: Customer role cannot access the management dashboard or user details!
+    if (user && (activeTab === 'dashboard' || activeTab === 'user-details') && activeRole === 'customer') {
+      navigateTo('home', true);
+      toast.warning('Access restricted: Customer portal cannot access the management operations.');
     }
   }, [user, activeTab, activeRole]);
 
+  // Banned Account Redirect Guard
+  useEffect(() => {
+    if (isBanned && activeTab !== 'banned') {
+      navigateTo('banned', true);
+    }
+  }, [isBanned, activeTab]);
+
   // Update Page Title and Meta Tags based on active view
   useEffect(() => {
-    if (activeTab === 'profile' || activeTab === 'login') return;
+    if (activeTab === 'profile' || activeTab === 'login' || activeTab === 'user-details') return;
 
     const titles = {
       home: 'Home',
       categories: 'Categories',
       cart: 'Cart',
       dashboard: 'Operations Dashboard',
+      contact: 'Contact Us',
+      about: 'About Us',
+      banned: 'Account Suspended',
     };
     setPageMeta({
       title: `Bazardoot - ${titles[activeTab] || 'Ecommerce'}`,
@@ -129,12 +171,13 @@ function AppContent() {
   }, []);
 
   const hasManagementRole = user?.roles?.some((r) => r !== 'customer');
+  const isManagementActive = hasManagementRole && activeRole !== 'customer';
 
   const navItems = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'categories', label: 'Categories', icon: Grid },
-    ...(hasManagementRole ? [{ id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard }] : []),
-    { id: 'cart', label: 'Cart', icon: ShoppingBag, badge: '0' },
+    ...(isManagementActive ? [{ id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard }] : []),
+    ...(activeTab !== 'dashboard' ? [{ id: 'cart', label: 'Cart', icon: ShoppingBag, badge: '0' }] : []),
     { id: user ? 'profile' : 'login', label: user ? 'Profile' : 'Sign In', icon: user ? User : LogIn },
   ];
 
@@ -151,15 +194,9 @@ function AppContent() {
             {/* Brand Logo */}
             <div 
               onClick={() => navigateTo('home')}
-              className="flex items-center space-x-3 cursor-pointer"
+              className="flex items-center space-x-3 cursor-pointer shrink-0 py-1"
             >
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 flex items-center justify-center shadow-md shadow-sky-500/20">
-                <ShoppingBag className="w-5 h-5 text-white" />
-              </div>
-              <div>
-                <span className="font-extrabold text-xl text-slate-900 dark:text-white tracking-tight">Bazardoot</span>
-                <span className="text-[10px] uppercase font-semibold text-sky-600 dark:text-sky-400 block -mt-1 tracking-wider">Ecommerce</span>
-              </div>
+              <img src="/bazardootlogo.svg" alt="Bazardoot" className="h-9 w-auto object-contain" />
             </div>
 
             {/* Desktop Navigation Links */}
@@ -184,7 +221,7 @@ function AppContent() {
               >
                 Categories
               </button>
-              {hasManagementRole && (
+              {isManagementActive && (
                 <button 
                   onClick={() => navigateTo('dashboard')}
                   className={`px-3 py-2 rounded-lg transition-colors inline-flex items-center space-x-1.5 ${
@@ -210,7 +247,7 @@ function AppContent() {
               />
             </div>
 
-            {/* Desktop Actions (Notifications, Cart, Account/Sign In) */}
+            {/* Desktop Actions (Notifications, Role Switcher in Dashboard, Cart, Profile) */}
             <div className="flex items-center space-x-2">
               <button 
                 type="button" 
@@ -220,15 +257,34 @@ function AppContent() {
                 <Bell className="w-5 h-5" />
               </button>
 
-              <button 
-                onClick={() => navigateTo('cart')}
-                type="button" 
-                className="flex items-center space-x-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium transition-colors"
-              >
-                <ShoppingBag className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                <span>Cart</span>
-                <span className="bg-sky-600 text-white text-xs px-1.5 py-0.2 rounded-full font-bold">0</span>
-              </button>
+              {/* In Dashboard / User Details: Cart is REMOVED, Role Switcher is shown! */}
+              {/* In Store: Cart is shown, and Role Switcher is shown if user has multiple roles */}
+              {activeTab === 'dashboard' || activeTab === 'user-details' ? (
+                <RoleSwitcherDropdown
+                  user={user}
+                  activeRole={activeRole}
+                  onSwitchRole={handleHeaderRoleSwitch}
+                />
+              ) : (
+                <>
+                  {user?.roles?.length > 1 && (
+                    <RoleSwitcherDropdown
+                      user={user}
+                      activeRole={activeRole}
+                      onSwitchRole={handleHeaderRoleSwitch}
+                    />
+                  )}
+                  <button 
+                    onClick={() => navigateTo('cart')}
+                    type="button" 
+                    className="flex items-center space-x-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium transition-colors"
+                  >
+                    <ShoppingBag className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                    <span>Cart</span>
+                    <span className="bg-sky-600 text-white text-xs px-1.5 py-0.2 rounded-full font-bold">0</span>
+                  </button>
+                </>
+              )}
 
               {user ? (
                 <button 
@@ -266,13 +322,7 @@ function AppContent() {
             onClick={() => navigateTo('home')}
             className="flex items-center space-x-2 cursor-pointer"
           >
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 flex items-center justify-center shadow-md shadow-sky-500/20">
-              <ShoppingBag className="w-4 h-4 text-white" />
-            </div>
-            <div>
-              <h1 className="font-bold text-lg text-slate-900 dark:text-white leading-tight tracking-tight">Bazardoot</h1>
-              <p className="text-[10px] text-slate-400 dark:text-slate-500 font-medium tracking-wide uppercase">Ecommerce</p>
-            </div>
+            <img src="/bazardootlogo.svg" alt="Bazardoot" className="h-7 w-auto object-contain" />
           </div>
 
           <div className="flex items-center space-x-1">
@@ -312,9 +362,30 @@ function AppContent() {
       {/* ======================================================== */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8 space-y-6 pb-24 md:pb-8">
         
-        {/* Render Active View: Dashboard, Login/Profile, or Retail Home */}
-        {activeTab === 'dashboard' ? (
-          <DashboardPage onNavigate={navigateTo} />
+        {/* Render Active View: Banned, Contact, About, Dashboard, Login, or Retail Home */}
+        {isBanned || activeTab === 'banned' ? (
+          <BannedScreen
+            message={bannedMessage}
+            onBackToHome={() => {
+              clearBanned();
+              navigateTo('home', true);
+            }}
+            onLogout={async () => {
+              await logout();
+              clearBanned();
+              navigateTo('login', true);
+              toast.info('You have been signed out.');
+            }}
+          />
+        ) : activeTab === 'dashboard' || activeTab === 'user-details' ? (
+          <DashboardPage
+            onNavigate={navigateTo}
+            viewingUserId={activeTab === 'user-details' ? targetUserId : null}
+          />
+        ) : activeTab === 'contact' ? (
+          <ContactUsPage onBackToHome={() => navigateTo('home')} />
+        ) : activeTab === 'about' ? (
+          <AboutUsPage onBackToHome={() => navigateTo('home')} />
         ) : activeTab === 'profile' || activeTab === 'login' ? (
           <LoginPage
             onBackToHome={() => navigateTo('home')}
@@ -456,12 +527,28 @@ function AppContent() {
       </main>
 
       {/* ======================================================== */}
-      {/* 4. DESKTOP / TABLET FOOTER (Hidden on mobile < md)       */}
+      {/* 4. FOOTER (With About Us & Contact Us Links)             */}
       {/* ======================================================== */}
-      <footer className="hidden md:block mt-auto border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-6 text-xs text-slate-500 dark:text-slate-400 transition-colors">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p>© 2026 Bazardoot Ecommerce. All rights reserved.</p>
-          <div className="flex items-center space-x-6">
+      <footer className="mt-auto border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-6 text-xs text-slate-500 dark:text-slate-400 transition-colors">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4">
+            <p>© 2026 Bazardoot Ecommerce. All rights reserved.</p>
+            <span>•</span>
+            <button
+              onClick={() => navigateTo('about')}
+              className="text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 font-semibold transition-colors"
+            >
+              About Us
+            </button>
+            <span>•</span>
+            <button
+              onClick={() => navigateTo('contact')}
+              className="text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 font-semibold transition-colors"
+            >
+              Contact Us
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-4 text-[11px]">
             <span>Responsive Web (Desktop, Tablet, Mobile)</span>
             <span>•</span>
             <span>MongoDB: bdnewdev</span>

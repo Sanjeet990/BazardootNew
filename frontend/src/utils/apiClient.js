@@ -33,13 +33,24 @@ const processQueue = (error, token = null) => {
 /**
  * Request Interceptor:
  * Injects Bearer token if available in storage (crucial for Capacitor / mobile)
+ * Attaches active role context for backend RBAC parity enforcement
  */
 axiosInstance.interceptors.request.use(
   (config) => {
+    if (config.data instanceof FormData) {
+      delete config.headers['Content-Type'];
+    }
+
     const token = localStorage.getItem(ACCESS_TOKEN_KEY);
     if (token && token !== 'undefined' && token !== 'null' && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+
+    const activeRole = localStorage.getItem('bd_active_role');
+    if (activeRole) {
+      config.headers['X-Active-Role'] = activeRole;
+    }
+
     return config;
   },
   (error) => Promise.reject(error)
@@ -65,6 +76,30 @@ axiosInstance.interceptors.response.use(
       originalRequest.url?.includes('/api/auth/refresh-token') ||
       originalRequest.url?.includes('/api/auth/verify-otp') ||
       originalRequest.url?.includes('/api/auth/google');
+
+    // Handle 403 Forbidden - Banned User detection across any active API call
+    if (
+      status === 403 &&
+      (error.response.data?.code === 'ACCOUNT_BANNED' ||
+        error.response.data?.message?.toLowerCase().includes('banned') ||
+        error.response.data?.message?.toLowerCase().includes('deactivated'))
+    ) {
+      localStorage.removeItem(ACCESS_TOKEN_KEY);
+      localStorage.removeItem(REFRESH_TOKEN_KEY);
+      localStorage.removeItem(USER_KEY);
+      localStorage.removeItem('bd_active_role');
+
+      const bannedMessage =
+        error.response.data?.message ||
+        "You're banned. Contact the customer support to get unbanned.";
+
+      window.dispatchEvent(
+        new CustomEvent('bd:user_banned', {
+          detail: { message: bannedMessage },
+        })
+      );
+      return Promise.reject(error);
+    }
 
     // Handle 401 Unauthorized (Expired or invalid token)
     if (status === 401 && !isAuthEndpoint) {

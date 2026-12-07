@@ -31,17 +31,26 @@ async function loginWithPassword(req, res) {
       ],
     }).select('+password');
 
-    if (!user || !(await user.comparePassword(password))) {
+    if (!user) {
       return res.status(401).json({
         status: 'fail',
         message: 'Invalid email/mobile or password',
       });
     }
 
+    // Immediate check if user is banned
     if (!user.isActive) {
       return res.status(403).json({
         status: 'fail',
-        message: 'Account is deactivated. Please contact support.',
+        code: 'ACCOUNT_BANNED',
+        message: "You're banned. Contact the customer support to get unbanned.",
+      });
+    }
+
+    if (!(await user.comparePassword(password))) {
+      return res.status(401).json({
+        status: 'fail',
+        message: 'Invalid email/mobile or password',
       });
     }
 
@@ -105,6 +114,19 @@ async function sendOtp(req, res) {
       ? identifier.trim().toLowerCase() 
       : identifier.trim().replace(/[^0-9]/g, '');
 
+    // Check if user exists and is banned
+    const existingUser = await User.findOne({
+      [type]: cleanIdentifier,
+    });
+
+    if (existingUser && !existingUser.isActive) {
+      return res.status(403).json({
+        status: 'fail',
+        code: 'ACCOUNT_BANNED',
+        message: "You're banned. Contact the customer support to get unbanned.",
+      });
+    }
+
     // Generate random 6-digit OTP
     const generatedOtp = Math.floor(100000 + Math.random() * 900000).toString();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
@@ -120,11 +142,7 @@ async function sendOtp(req, res) {
       expiresAt,
     });
 
-    // Check if user already exists to personalize message
-    const user = await User.findOne({
-      [type]: cleanIdentifier,
-    });
-    const recipientName = user ? user.name : 'Customer';
+    const recipientName = existingUser ? existingUser.name : 'Customer';
 
     // Dispatch OTP via respective provider
     let deliveryError = null;
@@ -241,7 +259,8 @@ async function verifyOtpAndLogin(req, res) {
     if (!user.isActive) {
       return res.status(403).json({
         status: 'fail',
-        message: 'Your account is deactivated.',
+        code: 'ACCOUNT_BANNED',
+        message: "You're banned. Contact the customer support to get unbanned.",
       });
     }
 
@@ -348,7 +367,8 @@ async function loginWithGoogle(req, res) {
     if (!user.isActive) {
       return res.status(403).json({
         status: 'fail',
-        message: 'Your account is deactivated.',
+        code: 'ACCOUNT_BANNED',
+        message: "You're banned. Contact the customer support to get unbanned.",
       });
     }
 

@@ -1,0 +1,71 @@
+const express = require('express');
+const router = express.Router();
+const {
+  getUsers,
+  getUserById,
+  createUser,
+  updateUser,
+  toggleBanUser,
+  updateUserRoles,
+  updateUserStates,
+  updateUserDistricts,
+  updateSellerAreas,
+  updateFranchiseArea,
+  deleteUser,
+  uploadUserDocument,
+  viewUserDocument,
+} = require('../controller/userController');
+const {
+  getUserAddresses,
+  addUserAddress,
+  updateUserAddress,
+  setDefaultUserAddress,
+  deleteUserAddress,
+  updateSellerStoreAddress,
+  updateFranchiseOfficeAddress,
+} = require('../controller/userAddressController');
+const { protect, restrictTo } = require('../middleware/authMiddleware');
+const { uploadUserDocumentMiddleware } = require('../middleware/uploadMiddleware');
+
+// All User Management endpoints require authentication
+router.use(protect);
+
+// User Management RBAC: Super Admin, Admin, and Customer Service
+const USER_MGMT_ROLES = [
+  'super_admin',
+  'admin',
+  'customer_support_manager',
+  'customer_support_agent',
+];
+
+router.get('/', restrictTo(...USER_MGMT_ROLES), getUsers);
+router.get('/:id', restrictTo(...USER_MGMT_ROLES), getUserById);
+router.post('/', restrictTo(...USER_MGMT_ROLES), createUser);
+router.put('/:id', restrictTo(...USER_MGMT_ROLES), updateUser);
+router.patch('/:id/ban', restrictTo(...USER_MGMT_ROLES), toggleBanUser);
+router.patch('/:id/roles', restrictTo(...USER_MGMT_ROLES), updateUserRoles);
+router.put('/:id/states', restrictTo(...USER_MGMT_ROLES), updateUserStates);
+router.put('/:id/districts', restrictTo(...USER_MGMT_ROLES), updateUserDistricts);
+router.put('/:id/seller-areas', restrictTo(...USER_MGMT_ROLES), updateSellerAreas);
+router.put('/:id/seller-store-address', restrictTo(...USER_MGMT_ROLES), updateSellerStoreAddress);
+router.put('/:id/franchise-area', restrictTo(...USER_MGMT_ROLES), updateFranchiseArea);
+router.put('/:id/franchise-office-address', restrictTo(...USER_MGMT_ROLES), updateFranchiseOfficeAddress);
+router.post(
+  '/:id/documents/:code',
+  restrictTo(...USER_MGMT_ROLES),
+  uploadUserDocumentMiddleware,
+  uploadUserDocument
+);
+router.get('/:id/documents/:code/view', restrictTo(...USER_MGMT_ROLES), viewUserDocument);
+
+// User Shipping Addresses (Indian shipping address management on behalf of user)
+router.get('/:id/addresses', restrictTo(...USER_MGMT_ROLES), getUserAddresses);
+router.post('/:id/addresses', restrictTo(...USER_MGMT_ROLES), addUserAddress);
+router.put('/:id/addresses/:addressId', restrictTo(...USER_MGMT_ROLES), updateUserAddress);
+router.patch('/:id/addresses/:addressId/default', restrictTo(...USER_MGMT_ROLES), setDefaultUserAddress);
+router.delete('/:id/addresses/:addressId', restrictTo(...USER_MGMT_ROLES), deleteUserAddress);
+
+// Deletions strictly restricted to Admins
+router.delete('/:id', restrictTo('super_admin', 'admin'), deleteUser);
+
+module.exports = router;

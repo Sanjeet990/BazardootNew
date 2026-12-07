@@ -1,7 +1,28 @@
+const fs = require('fs');
+const path = require('path');
+
+let cachedLogoBase64 = null;
+function getLogoDataUri() {
+  if (!cachedLogoBase64) {
+    try {
+      const logoPath = path.resolve(__dirname, '../../../bazardootlogo.svg');
+      if (fs.existsSync(logoPath)) {
+        const svgContent = fs.readFileSync(logoPath, 'utf8');
+        cachedLogoBase64 = `data:image/svg+xml;base64,${Buffer.from(svgContent).toString('base64')}`;
+      }
+    } catch (e) {
+      console.warn('Could not read bazardootlogo.svg for email:', e.message);
+    }
+  }
+  return cachedLogoBase64 || '';
+}
+
 /**
  * Email template for sending OTP verification codes.
  */
 function getOtpEmailTemplate({ otp, name = 'Valued Customer', validityMinutes = 10 }) {
+  const logoDataUri = getLogoDataUri();
+
   return `
 <!DOCTYPE html>
 <html>
@@ -26,21 +47,22 @@ function getOtpEmailTemplate({ otp, name = 'Valued Customer', validityMinutes = 
       border: 1px solid #e2e8f0;
     }
     .header {
-      background: linear-gradient(135deg, #0284c7, #4f46e5);
-      padding: 32px 24px;
+      background: #0f172a;
+      padding: 28px 24px;
       text-align: center;
-      color: #ffffff;
+      border-bottom: 1px solid #1e293b;
     }
-    .header h1 {
-      margin: 0;
-      font-size: 24px;
-      font-weight: 800;
-      letter-spacing: -0.5px;
+    .logo-img {
+      max-width: 220px;
+      height: auto;
+      margin: 0 auto 8px auto;
+      display: block;
     }
     .header p {
-      margin: 4px 0 0;
+      margin: 6px 0 0;
       font-size: 13px;
-      opacity: 0.9;
+      color: #94a3b8;
+      letter-spacing: 0.5px;
     }
     .content {
       padding: 32px 24px;
@@ -72,8 +94,8 @@ function getOtpEmailTemplate({ otp, name = 'Valued Customer', validityMinutes = 
 <body>
   <div class="container">
     <div class="header">
-      <h1>Bazardoot</h1>
-      <p>Secure Account Access</p>
+      ${logoDataUri ? `<img src="${logoDataUri}" alt="Bazardoot" class="logo-img" />` : '<h1 style="color:#ffffff;margin:0;">Bazardoot</h1>'}
+      <p>Secure Account Access & Verification</p>
     </div>
     <div class="content">
       <p style="font-size: 15px; margin-top: 0;">Hello <strong>${name}</strong>,</p>

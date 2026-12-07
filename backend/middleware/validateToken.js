@@ -56,8 +56,8 @@ async function validateToken(req, res, next) {
     if (!user.isActive) {
       return res.status(403).json({
         status: 'fail',
-        code: 'ACCOUNT_DEACTIVATED',
-        message: 'This account has been deactivated. Please contact support.',
+        code: 'ACCOUNT_BANNED',
+        message: "You're banned. Contact the customer support to get unbanned.",
       });
     }
 
@@ -83,7 +83,8 @@ async function validateToken(req, res, next) {
 
 /**
  * Role-Based Access Control (RBAC) middleware
- * Ensures user has at least one of the allowed roles (or is super_admin)
+ * Ensures user has at least one of the allowed roles (or is super_admin).
+ * Enforces Zero Trust: Validates against client's X-Active-Role when provided.
  */
 function requireRoles(...allowedRoles) {
   return (req, res, next) => {
@@ -95,9 +96,27 @@ function requireRoles(...allowedRoles) {
       });
     }
 
-    const hasPermission = req.user.roles.some(
-      (role) => allowedRoles.includes(role) || role === 'super_admin'
-    );
+    // Determine the active role context (from header X-Active-Role or fallback to user's roles)
+    const clientActiveRole = req.headers['x-active-role'];
+    const activeRole = (clientActiveRole && req.user.roles.includes(clientActiveRole))
+      ? clientActiveRole
+      : null;
+
+    // Strict RBAC: If client is operating under 'customer' role, administrative endpoints are strictly forbidden!
+    if (activeRole === 'customer' && !allowedRoles.includes('customer')) {
+      return res.status(403).json({
+        status: 'fail',
+        code: 'FORBIDDEN',
+        message: 'Access denied: Customer portal cannot access administrative resources.',
+      });
+    }
+
+    const effectiveRole = activeRole || (req.user.roles.includes('super_admin') ? 'super_admin' : req.user.roles[0]);
+
+    const hasPermission = allowedRoles.includes('*') ||
+      effectiveRole === 'super_admin' ||
+      allowedRoles.includes(effectiveRole) ||
+      (!activeRole && req.user.roles.includes('super_admin'));
 
     if (!hasPermission) {
       return res.status(403).json({

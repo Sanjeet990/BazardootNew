@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { 
   ShieldCheck, 
   Store, 
@@ -18,443 +18,1701 @@ import {
   LogOut, 
   Sparkles, 
   CheckCircle2, 
-  Clock, 
   AlertCircle,
+  AlertTriangle,
   Eye,
   Edit,
-  Trash2
+  Trash2,
+  UserCheck,
+  UserX,
+  UserPlus,
+  ShieldPlus,
+  LayoutDashboard,
+  Layers,
+  ChevronRight as BreadcrumbArrow,
+  SlidersHorizontal,
+  X,
+  Menu,
+  Lock,
+  RefreshCw,
+  PhoneCall,
+  FileText,
+  FileCheck,
+  FilePlus,
+  Files,
+  MapPin,
+  Compass,
+  PenTool
 } from 'lucide-react';
 import { useAuth } from '../atoms/authAtom';
 import { ROLE_CONFIG } from '../components/RoleSelectorModal';
+import ConfirmDeleteModal from '../components/ConfirmDeleteModal';
+import ConfirmBanModal from '../components/ConfirmBanModal';
+import { UserFormModal, ManageUserRolesModal } from '../components/UserModals';
+import { RoleFormModal, RoleDocumentSettingsModal } from '../components/RoleModals';
+import { DocumentTypeFormModal } from '../components/DocumentTypeModals';
+import { ManageStatesModal, ManageDistrictsModal, ManageSellerAreasModal } from '../components/JurisdictionModals';
+import { ManageFranchiseAreaModal } from '../components/FranchiseGeofenceModal';
+import ContactDetailsForm from '../components/ContactDetailsForm';
+import AboutUsEditor from '../components/AboutUsEditor';
+import UserDetailsPage from './UserDetailsPage';
 import { toast } from 'react-toastify';
+import apiClient from '../utils/apiClient';
 
-export default function DashboardPage({ onNavigate }) {
+/**
+ * Menu Category & Item Definitions with Strict RBAC
+ */
+const MENU_SCHEMA = [
+  {
+    category: 'Core Operations',
+    id: 'core_ops',
+    items: [
+      {
+        id: 'overview',
+        label: 'Operations Overview',
+        icon: LayoutDashboard,
+        roles: ['*'], // All management roles
+        breadcrumb: ['Dashboard', 'Core Operations', 'Overview'],
+      },
+    ],
+  },
+  {
+    category: 'User Management',
+    id: 'user_management',
+    roles: ['super_admin', 'admin', 'customer_support_manager', 'customer_support_agent'],
+    items: [
+      {
+        id: 'users',
+        label: 'Users',
+        icon: Users,
+        roles: ['super_admin', 'admin', 'customer_support_manager', 'customer_support_agent'],
+        breadcrumb: ['Dashboard', 'User Management', 'Users'],
+      },
+      {
+        id: 'roles',
+        label: 'User Roles',
+        icon: ShieldCheck,
+        roles: ['super_admin', 'admin', 'customer_support_manager', 'customer_support_agent'],
+        breadcrumb: ['Dashboard', 'User Management', 'User Roles'],
+      },
+      {
+        id: 'document_types',
+        label: 'Document Types',
+        icon: FileCheck,
+        roles: ['super_admin', 'admin', 'customer_support_manager', 'customer_support_agent'],
+        breadcrumb: ['Dashboard', 'User Management', 'Document Types'],
+      },
+    ],
+  },
+  {
+    category: 'Site Management',
+    id: 'site_management',
+    roles: ['super_admin', 'admin'],
+    items: [
+      {
+        id: 'contact_details',
+        label: 'Contact Details',
+        icon: PhoneCall,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Site Management', 'Contact Details'],
+      },
+      {
+        id: 'about_us',
+        label: 'About Us',
+        icon: FileText,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Site Management', 'About Us'],
+      },
+    ],
+  },
+  {
+    category: 'Governance & Regional',
+    id: 'governance',
+    roles: ['super_admin', 'admin', 'spm', 'dpm', 'franchise'],
+    items: [
+      {
+        id: 'hubs',
+        label: 'Regional Hubs',
+        icon: Building2,
+        roles: ['super_admin', 'admin', 'spm', 'dpm', 'franchise'],
+        breadcrumb: ['Dashboard', 'Governance & Regional', 'Regional Hubs'],
+      },
+    ],
+  },
+  {
+    category: 'Store & Logistics',
+    id: 'merchants',
+    roles: ['super_admin', 'admin', 'seller', 'warehouse_manager', 'delivery_partner'],
+    items: [
+      {
+        id: 'inventory',
+        label: 'Store Inventory',
+        icon: Store,
+        roles: ['super_admin', 'admin', 'seller', 'warehouse_manager'],
+        breadcrumb: ['Dashboard', 'Store & Logistics', 'Store Inventory'],
+      },
+      {
+        id: 'fulfillment',
+        label: 'Dispatch & Delivery',
+        icon: Package,
+        roles: ['super_admin', 'admin', 'seller', 'warehouse_manager', 'delivery_partner'],
+        breadcrumb: ['Dashboard', 'Store & Logistics', 'Dispatch & Delivery'],
+      },
+    ],
+  },
+];
+
+export default function DashboardPage({ onNavigate, viewingUserId = null }) {
   const { user, activeRole, switchRole, logout } = useAuth();
-  const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [activeActionRow, setActiveActionRow] = useState(null);
 
+  // Selected User ID when viewing user details within dashboard
+  const [selectedUserId, setSelectedUserId] = useState(viewingUserId);
+
+  useEffect(() => {
+    setSelectedUserId(viewingUserId);
+    if (viewingUserId) {
+      setActiveMenuId('users');
+    }
+  }, [viewingUserId]);
+
+  // STRICT RBAC & ROUTE GUARD:
+  // If user is operating under the customer role, they cannot access the operations dashboard.
+  // Immediately redirect back to the retail store (/)!
+  useEffect(() => {
+    if (activeRole === 'customer') {
+      onNavigate('home', true);
+    }
+  }, [activeRole, onNavigate]);
+
+  if (activeRole === 'customer') {
+    return null;
+  }
+  
+  // Navigation & UI state
+  const [activeMenuId, setActiveMenuId] = useState(viewingUserId ? 'users' : 'overview');
+  const [menuFilter, setMenuFilter] = useState('');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Common pagination constant (15 items per page)
   const ITEMS_PER_PAGE = 15;
 
+  // Active role config
   const currentRoleConfig = ROLE_CONFIG[activeRole] || {
     label: activeRole?.replace('_', ' ').toUpperCase() || 'USER',
-    desc: 'Platform management dashboard',
     icon: ShieldCheck,
     color: 'from-sky-600 to-indigo-600',
     badge: 'Portal',
   };
   const RoleIcon = currentRoleConfig.icon;
 
-  const handleRoleSwitch = (newRole) => {
-    setRoleDropdownOpen(false);
-    if (newRole === activeRole) return;
+  // RBAC Menu Filtering:
+  // Strict Zero-Trust UI: Evaluates which menu items are authorized for the activeRole.
+  // If an entire category has 0 accessible items, that category is completely hidden!
+  const hasRolePermission = useCallback(
+    (allowedRoles) => {
+      if (!allowedRoles || allowedRoles.includes('*')) return true;
+      if (activeRole === 'super_admin') return true;
+      return allowedRoles.includes(activeRole);
+    },
+    [activeRole]
+  );
 
-    switchRole(newRole);
-    toast.info(`Switched role to ${ROLE_CONFIG[newRole]?.label || newRole}`);
+  const visibleMenuSchema = useMemo(() => {
+    return MENU_SCHEMA.map((cat) => {
+      // Check category-level RBAC if defined
+      if (cat.roles && !hasRolePermission(cat.roles)) {
+        return null;
+      }
 
-    // If switched to customer, redirect to / (retail home)
-    if (newRole === 'customer') {
-      onNavigate('home', true);
+      // Filter category items by RBAC and text search
+      const authorizedItems = cat.items.filter((item) => hasRolePermission(item.roles));
+      const searchedItems = authorizedItems.filter((item) =>
+        item.label.toLowerCase().includes(menuFilter.toLowerCase())
+      );
+
+      // If no items remain visible in this category, hide the whole category!
+      if (searchedItems.length === 0) return null;
+
+      return {
+        ...cat,
+        items: searchedItems,
+      };
+    }).filter(Boolean);
+  }, [hasRolePermission, menuFilter]);
+
+  // Current active item metadata
+  const currentMenuItem = useMemo(() => {
+    if (selectedUserId) {
+      return {
+        id: 'users',
+        label: 'User Profile & Governance',
+        breadcrumb: ['Dashboard', 'User Management', 'Users', 'User Details'],
+      };
+    }
+    for (const cat of MENU_SCHEMA) {
+      const match = cat.items.find((i) => i.id === activeMenuId);
+      if (match) return match;
+    }
+    return MENU_SCHEMA[0].items[0];
+  }, [selectedUserId, activeMenuId]);
+
+  // -------------------------------------------------------------
+  // USERS SUB-VIEW STATE & ACTIONS
+  // -------------------------------------------------------------
+  const [usersList, setUsersList] = useState([]);
+  const [usersTotal, setUsersTotal] = useState(0);
+  const [usersPage, setUsersPage] = useState(1);
+  const [usersSearch, setUsersSearch] = useState('');
+  const [usersRoleFilter, setUsersRoleFilter] = useState('all');
+  const [usersStatusFilter, setUsersStatusFilter] = useState('all');
+  const [usersLoading, setUsersLoading] = useState(false);
+
+  // User Modals
+  const [userModalOpen, setUserModalOpen] = useState(false);
+  const [userToEdit, setUserToEdit] = useState(null);
+  const [manageRolesModalOpen, setManageRolesModalOpen] = useState(false);
+  const [userForRoles, setUserForRoles] = useState(null);
+  const [manageStatesModalOpen, setManageStatesModalOpen] = useState(false);
+  const [userForStates, setUserForStates] = useState(null);
+  const [manageDistrictsModalOpen, setManageDistrictsModalOpen] = useState(false);
+  const [userForDistricts, setUserForDistricts] = useState(null);
+  const [manageSellerAreasModalOpen, setManageSellerAreasModalOpen] = useState(false);
+  const [userForSellerAreas, setUserForSellerAreas] = useState(null);
+  const [manageFranchiseAreaModalOpen, setManageFranchiseAreaModalOpen] = useState(false);
+  const [userForFranchiseArea, setUserForFranchiseArea] = useState(null);
+  const [userDeleteModalOpen, setUserDeleteModalOpen] = useState(false);
+  const [userToDelete, setUserToDelete] = useState(null);
+  const [userBanModalOpen, setUserBanModalOpen] = useState(false);
+  const [userToBan, setUserToBan] = useState(null);
+  const [userBanLoading, setUserBanLoading] = useState(false);
+  const [userActionMenuId, setUserActionMenuId] = useState(null);
+  const [incompletePopoverId, setIncompletePopoverId] = useState(null);
+
+  const fetchUsers = useCallback(async () => {
+    setUsersLoading(true);
+    try {
+      const res = await apiClient.get('/api/users', {
+        params: {
+          page: usersPage,
+          limit: ITEMS_PER_PAGE,
+          search: usersSearch,
+          role: usersRoleFilter,
+          status: usersStatusFilter,
+        },
+      });
+      const data = res.data?.data;
+      setUsersList(data?.users || []);
+      setUsersTotal(data?.total || 0);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to fetch users');
+    } finally {
+      setUsersLoading(false);
+    }
+  }, [usersPage, usersSearch, usersRoleFilter, usersStatusFilter]);
+
+  useEffect(() => {
+    if (activeMenuId === 'users') {
+      fetchUsers();
+    }
+  }, [activeMenuId, fetchUsers]);
+
+  // Ban / Unban User Confirmation
+  const handleConfirmToggleBan = async () => {
+    if (!userToBan) return;
+    setUserBanLoading(true);
+    try {
+      const newStatus = !userToBan.isActive;
+      await apiClient.patch(`/api/users/${userToBan._id}/ban`, { isActive: newStatus });
+      toast.success(newStatus ? `Unbanned ${userToBan.name}` : `Banned ${userToBan.name}`);
+      setUserBanModalOpen(false);
+      setUserToBan(null);
+      fetchUsers();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update user status');
+    } finally {
+      setUserBanLoading(false);
     }
   };
 
-  // Mock domain-specific management records for demonstration
-  const rawRecords = useMemo(() => {
-    const rolesData = {
-      super_admin: Array.from({ length: 32 }, (_, i) => ({
-        id: `SYS-${1000 + i}`,
-        name: `Node Cluster #${i + 1} (${['Delhi', 'Mumbai', 'Patna', 'Bangalore', 'Kolkata'][i % 5]})`,
-        category: ['Franchise Governance', 'System Health', 'Revenue Node', 'Compliance'][i % 4],
-        assignedTo: ['Sanjeet Pathak', 'Anita Rao', 'Vikram Singh', 'Pooja Verma'][i % 4],
-        status: ['Active', 'Pending', 'Active', 'Under Review'][i % 4],
-        date: new Date(Date.now() - i * 86400000).toISOString().split('T')[0],
-        revenue: `₹${((i + 1) * 14200).toLocaleString('en-IN')}`,
-      })),
-      seller: Array.from({ length: 28 }, (_, i) => ({
-        id: `PRD-${2000 + i}`,
-        name: `Local Product #${i + 1} (${['Basmati Rice', 'Cold Pressed Mustard Oil', 'Organic Honey', 'Spices Combo'][i % 4]})`,
-        category: ['Grocery', 'Organic Foods', 'Staples', 'Beverages'][i % 4],
-        assignedTo: 'Main Store Inventory',
-        status: ['Active', 'Low Stock', 'Active', 'Out of Stock'][i % 4],
-        date: new Date(Date.now() - i * 86400000).toISOString().split('T')[0],
-        revenue: `₹${((i + 1) * 3200).toLocaleString('en-IN')}`,
-      })),
-      default: Array.from({ length: 30 }, (_, i) => ({
-        id: `ORD-${3000 + i}`,
-        name: `Order #${3000 + i} (${['Express Delivery', 'Standard Dispatch', 'Franchise Pickup'][i % 3]})`,
-        category: ['Retail Order', 'B2B Dispatch', 'Franchise Transit'][i % 3],
-        assignedTo: ['Ramesh Kumar', 'Sunil Das', 'Ajay Roy'][i % 3],
-        status: ['Active', 'Pending', 'Completed', 'Processing'][i % 4],
-        date: new Date(Date.now() - i * 86400000).toISOString().split('T')[0],
-        revenue: `₹${((i + 1) * 2150).toLocaleString('en-IN')}`,
-      })),
-    };
+  // View User in a new tab showing all details
+  const handleViewUser = (u) => {
+    if (!u?._id) return;
+    window.open(`#user-details/${u._id}`, '_blank');
+  };
 
-    return rolesData[activeRole] || rolesData.default;
-  }, [activeRole]);
+  // Delete User Confirmation
+  const handleDeleteUserConfirm = async () => {
+    if (!userToDelete) return;
+    try {
+      await apiClient.delete(`/api/users/${userToDelete._id}`);
+      toast.success(`Deleted user ${userToDelete.name}`);
+      setUserDeleteModalOpen(false);
+      setUserToDelete(null);
+      fetchUsers();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete user');
+    }
+  };
 
-  // Search & Filter
-  const filteredRecords = useMemo(() => {
-    return rawRecords.filter((rec) => {
-      const matchesSearch =
-        rec.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        rec.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        rec.assignedTo.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchesStatus = statusFilter === 'all' || rec.status.toLowerCase() === statusFilter.toLowerCase();
-      return matchesSearch && matchesStatus;
-    });
-  }, [rawRecords, searchTerm, statusFilter]);
+  // -------------------------------------------------------------
+  // ROLES SUB-VIEW STATE & ACTIONS (Full Server-Side Search Callback)
+  // -------------------------------------------------------------
+  const [rolesList, setRolesList] = useState([]);
+  const [rolesTotal, setRolesTotal] = useState(0);
+  const [rolesLoading, setRolesLoading] = useState(false);
+  const [rolesSearch, setRolesSearch] = useState('');
+  const [rolesPage, setRolesPage] = useState(1);
 
-  // 15 items per page pagination
-  const totalPages = Math.ceil(filteredRecords.length / ITEMS_PER_PAGE) || 1;
-  const paginatedRecords = useMemo(() => {
-    const start = (currentPage - 1) * ITEMS_PER_PAGE;
-    return filteredRecords.slice(start, start + ITEMS_PER_PAGE);
-  }, [filteredRecords, currentPage]);
+  // Role Modals
+  const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const [roleToEdit, setRoleToEdit] = useState(null);
+  const [roleDeleteModalOpen, setRoleDeleteModalOpen] = useState(false);
+  const [roleToDelete, setRoleToDelete] = useState(null);
+  const [roleActionMenuId, setRoleActionMenuId] = useState(null);
+  const [roleDocSettingsModalOpen, setRoleDocSettingsModalOpen] = useState(false);
+  const [roleForDocSettings, setRoleForDocSettings] = useState(null);
+
+  const fetchRoles = useCallback(async () => {
+    setRolesLoading(true);
+    try {
+      const res = await apiClient.get('/api/roles', {
+        params: {
+          search: rolesSearch,
+          page: rolesPage,
+          limit: ITEMS_PER_PAGE,
+        },
+      });
+      const data = res.data?.data;
+      setRolesList(data?.roles || []);
+      setRolesTotal(data?.total || 0);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to fetch roles');
+    } finally {
+      setRolesLoading(false);
+    }
+  }, [rolesSearch, rolesPage]);
+
+  useEffect(() => {
+    if (activeMenuId === 'roles') {
+      fetchRoles();
+    }
+  }, [activeMenuId, fetchRoles]);
+
+  // Delete Role Confirmation
+  const handleDeleteRoleConfirm = async () => {
+    if (!roleToDelete) return;
+    try {
+      await apiClient.delete(`/api/roles/${roleToDelete._id}`);
+      toast.success(`Deleted role ${roleToDelete.displayName}`);
+      setRoleDeleteModalOpen(false);
+      setRoleToDelete(null);
+      fetchRoles();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete role');
+    }
+  };
+
+  // -------------------------------------------------------------
+  // DOCUMENT TYPES SUB-VIEW STATE & ACTIONS (Full Server-Side Search Callback)
+  // -------------------------------------------------------------
+  const [docTypesList, setDocTypesList] = useState([]);
+  const [docTypesTotal, setDocTypesTotal] = useState(0);
+  const [docTypesPage, setDocTypesPage] = useState(1);
+  const [docTypesSearch, setDocTypesSearch] = useState('');
+  const [docTypesLoading, setDocTypesLoading] = useState(false);
+
+  // Document Type Modals
+  const [docTypeModalOpen, setDocTypeModalOpen] = useState(false);
+  const [docTypeToEdit, setDocTypeToEdit] = useState(null);
+  const [docTypeDeleteModalOpen, setDocTypeDeleteModalOpen] = useState(false);
+  const [docTypeToDelete, setDocTypeToDelete] = useState(null);
+  const [docTypeActionMenuId, setDocTypeActionMenuId] = useState(null);
+
+  const fetchDocTypes = useCallback(async () => {
+    setDocTypesLoading(true);
+    try {
+      const res = await apiClient.get('/api/document-types', {
+        params: {
+          search: docTypesSearch,
+          page: docTypesPage,
+          limit: ITEMS_PER_PAGE,
+        },
+      });
+      const data = res.data?.data;
+      setDocTypesList(data?.documentTypes || []);
+      setDocTypesTotal(data?.total || 0);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to fetch document types');
+    } finally {
+      setDocTypesLoading(false);
+    }
+  }, [docTypesSearch, docTypesPage]);
+
+  useEffect(() => {
+    if (activeMenuId === 'document_types') {
+      fetchDocTypes();
+    }
+  }, [activeMenuId, fetchDocTypes]);
+
+  // Delete Document Type Confirmation
+  const handleDeleteDocTypeConfirm = async () => {
+    if (!docTypeToDelete) return;
+    try {
+      await apiClient.delete(`/api/document-types/${docTypeToDelete._id}`);
+      toast.success(`Deleted document type '${docTypeToDelete.name}'`);
+      setDocTypeDeleteModalOpen(false);
+      setDocTypeToDelete(null);
+      fetchDocTypes();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete document type');
+    }
+  };
 
   return (
-    <div className="space-y-6">
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl overflow-hidden transition-colors flex flex-col md:flex-row min-h-[750px]">
       
       {/* ======================================================== */}
-      {/* 1. TOP DASHBOARD BAR WITH ACTIVE ROLE SWITCHER           */}
+      {/* LEFT PANE: RBAC MENU WITH SEARCH / FILTER                */}
       {/* ======================================================== */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-colors">
-        
-        {/* Left: Role Info & Title */}
-        <div className="flex items-center space-x-3.5">
-          <div className={`w-12 h-12 rounded-2xl bg-gradient-to-tr ${currentRoleConfig.color} text-white flex items-center justify-center shadow-md shadow-sky-500/10 shrink-0`}>
-            <RoleIcon className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-center space-x-2">
-              <h1 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-                {currentRoleConfig.label}
-              </h1>
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300">
-                {currentRoleConfig.badge}
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Welcome back, <span className="font-semibold text-slate-700 dark:text-slate-200">{user?.name}</span> • {user?.email}
-            </p>
+      <aside
+        className={`w-full md:w-64 lg:w-72 bg-slate-50/70 dark:bg-slate-950/60 border-r border-slate-200 dark:border-slate-800 p-4 flex flex-col shrink-0 transition-colors ${
+          mobileMenuOpen ? 'block' : 'hidden md:flex'
+        }`}
+      >
+        {/* Top: Menu Item Filter Input */}
+        <div className="pb-3 border-b border-slate-200 dark:border-slate-800/80 mb-3">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={menuFilter}
+              onChange={(e) => setMenuFilter(e.target.value)}
+              placeholder="Filter menu items..."
+              className="w-full bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-200 pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700/80 focus:outline-none focus:border-sky-500 shadow-sm"
+            />
+            {menuFilter && (
+              <button
+                onClick={() => setMenuFilter('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Right: Role Switcher Dropdown & Actions */}
-        <div className="flex items-center space-x-2 self-stretch sm:self-auto justify-end relative">
-          
-          {/* Role Switcher Button */}
-          {user?.roles?.length > 1 && (
-            <div className="relative">
-              <button
-                onClick={() => setRoleDropdownOpen(!roleDropdownOpen)}
-                type="button"
-                className="inline-flex items-center space-x-2 px-3.5 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700/80 text-slate-800 dark:text-slate-200 text-xs font-bold border border-slate-200/80 dark:border-slate-700 transition-all"
-                aria-haspopup="true"
-                aria-expanded={roleDropdownOpen}
-              >
-                <ArrowLeftRight className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                <span>Switch Portal</span>
-                <ChevronDown className="w-3.5 h-3.5 opacity-60" />
-              </button>
+        {/* Menu Categories & Items List */}
+        <nav className="flex-1 space-y-4 overflow-y-auto pr-1">
+          {visibleMenuSchema.length > 0 ? (
+            visibleMenuSchema.map((cat) => (
+              <div key={cat.id} className="space-y-1">
+                {/* Category Header */}
+                <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 px-3 py-1">
+                  {cat.category}
+                </h4>
 
-              {/* Role Switcher Dropdown Menu */}
-              {roleDropdownOpen && (
-                <div className="absolute right-0 top-full mt-2 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-2 z-50 space-y-1 animate-in fade-in zoom-in-95 duration-150">
-                  <div className="px-3 py-1.5 text-[10px] uppercase font-bold tracking-wider text-slate-400 dark:text-slate-500">
-                    Switch Assigned Role
-                  </div>
-
-                  {user.roles.map((r) => {
-                    const cfg = ROLE_CONFIG[r] || { label: r, icon: ShieldCheck };
-                    const ItemIcon = cfg.icon;
-                    const isActive = r === activeRole;
+                {/* Items in Category */}
+                <div className="space-y-0.5">
+                  {cat.items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = activeMenuId === item.id;
 
                     return (
                       <button
-                        key={r}
-                        onClick={() => handleRoleSwitch(r)}
+                        key={item.id}
+                        onClick={() => {
+                          setSelectedUserId(null);
+                          setActiveMenuId(item.id);
+                          setMobileMenuOpen(false);
+                          if (window.location.hash.startsWith('#user-details/')) {
+                            window.history.pushState(null, '', '#dashboard');
+                          }
+                        }}
                         type="button"
-                        className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-semibold transition-colors ${
+                        className={`w-full flex items-center space-x-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
                           isActive
-                            ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 font-bold'
-                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            ? 'bg-sky-600 text-white shadow-md shadow-sky-600/20 font-bold'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
                         }`}
                       >
-                        <div className="flex items-center space-x-2.5">
-                          <ItemIcon className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                          <span className="truncate">{cfg.label}</span>
-                        </div>
-                        {isActive && <CheckCircle2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />}
+                        <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-slate-400 dark:text-slate-500'}`} />
+                        <span className="truncate">{item.label}</span>
                       </button>
                     );
                   })}
                 </div>
-              )}
+              </div>
+            ))
+          ) : (
+            <div className="text-center py-6 text-xs text-slate-400">
+              No menu items match &quot;{menuFilter}&quot;
             </div>
           )}
+        </nav>
 
-          {/* Quick Home / Shop Link */}
-          <button
-            onClick={() => onNavigate('home')}
-            type="button"
-            className="p-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors"
-            title="Browse Retail Store"
-          >
-            <ShoppingBag className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-          </button>
-
-          {/* Sign Out */}
-          <button
-            onClick={() => {
-              logout();
-              toast.info('Signed out successfully');
-              onNavigate('home', true);
-            }}
-            type="button"
-            className="p-2.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 text-xs font-semibold transition-colors"
-            title="Sign Out"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+        {/* User quick status footer */}
+        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 mt-auto flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex items-center space-x-2 truncate">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+            <span className="truncate font-medium">{user?.name}</span>
+          </div>
+          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+            {activeRole}
+          </span>
         </div>
-      </div>
+      </aside>
 
       {/* ======================================================== */}
-      {/* 2. STATS & KPI SUMMARY CARDS                             */}
+      {/* RIGHT PANE: CONTENT AREA                                 */}
+      {/* Top: H1 Page Name, Breadcrumb, and Portal Switcher       */}
       {/* ======================================================== */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          { label: 'Total Volume', val: '₹4,82,500', icon: DollarSign, color: 'text-emerald-500', change: '+14.2% MoM' },
-          { label: 'Assigned Entities', val: filteredRecords.length, icon: Package, color: 'text-sky-500', change: 'Updated Live' },
-          { label: 'Active Supervisors', val: '18 Hubs', icon: Users, color: 'text-indigo-500', change: 'All Online' },
-          { label: 'Fulfillment SLA', val: '98.6%', icon: TrendingUp, color: 'text-purple-500', change: 'Target 95%' },
-        ].map((stat, idx) => {
-          const Icon = stat.icon;
-          return (
-            <div key={idx} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-sm space-y-2 transition-colors">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{stat.label}</span>
-                <Icon className={`w-4 h-4 ${stat.color}`} />
+      <main className="flex-1 flex flex-col p-4 sm:p-6 lg:p-8 overflow-x-hidden space-y-6">
+        
+        {/* Top Header Bar: Page Name, Breadcrumb, Mobile Toggle, and Role Switcher */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800/80">
+          
+          <div>
+            {/* Mobile menu toggle button */}
+            <div className="flex items-center space-x-2 md:hidden mb-2">
+              <button
+                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
+                <Menu className="w-4 h-4" />
+                <span>{mobileMenuOpen ? 'Hide Menu' : 'Show Menu'}</span>
+              </button>
+            </div>
+
+            {/* H1 Page Name */}
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+              {currentMenuItem?.label || 'Dashboard'}
+            </h1>
+
+            {/* Breadcrumb */}
+            <nav className="flex items-center space-x-1.5 text-xs text-slate-400 dark:text-slate-500 mt-1" aria-label="Breadcrumb">
+              {(currentMenuItem?.breadcrumb || ['Dashboard', 'Overview']).map((crumb, idx, arr) => (
+                <div key={idx} className="flex items-center space-x-1.5">
+                  <span className={idx === arr.length - 1 ? 'font-semibold text-sky-600 dark:text-sky-400' : ''}>
+                    {crumb}
+                  </span>
+                  {idx < arr.length - 1 && <BreadcrumbArrow className="w-3 h-3 text-slate-300 dark:text-slate-600" />}
+                </div>
+              ))}
+            </nav>
+          </div>
+
+          {/* Right Header Controls: Quick Return to Retail Storefront */}
+          <div className="flex items-center space-x-2 shrink-0">
+            <button
+              onClick={() => onNavigate('home')}
+              type="button"
+              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold border border-slate-200/80 dark:border-slate-700 transition-colors shadow-sm"
+              title="Return to Retail Storefront"
+            >
+              <Store className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+              <span>Storefront</span>
+            </button>
+          </div>
+        </div>
+
+        {/* ======================================================== */}
+        {/* CONTENT VIEW 1: USERS MANAGEMENT (OR USER DETAILS)       */}
+        {/* Lists all users with Edit, Delete (Modal), Ban, Roles    */}
+        {/* Top button: Add User                                     */}
+        {/* ======================================================== */}
+        {selectedUserId && (
+          <UserDetailsPage
+            userId={selectedUserId}
+            onBackToDashboard={() => {
+              setSelectedUserId(null);
+              if (window.location.hash.startsWith('#user-details/')) {
+                window.history.pushState(null, '', '#dashboard');
+              }
+            }}
+          />
+        )}
+
+        {/* ======================================================== */}
+        {/* CONTENT VIEW 1: USERS MANAGEMENT                         */}
+        {/* Lists all users with Edit, Delete (Modal), Ban, Roles    */}
+        {/* Top button: Add User                                     */}
+        {/* ======================================================== */}
+        {!selectedUserId && activeMenuId === 'users' && (
+          <div className="space-y-4 flex-1 flex flex-col">
+            
+            {/* Top Toolbar: Add User Button & Filters */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center space-x-2">
+                <button
+                  onClick={() => {
+                    setUserToEdit(null);
+                    setUserModalOpen(true);
+                  }}
+                  type="button"
+                  className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-all shadow-md shadow-sky-600/20 active:scale-[0.98]"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>Add User</span>
+                </button>
+
+                <button
+                  onClick={fetchUsers}
+                  disabled={usersLoading}
+                  type="button"
+                  className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  title="Refresh User List"
+                >
+                  <RefreshCw className={`w-4 h-4 ${usersLoading ? 'animate-spin' : ''}`} />
+                </button>
               </div>
-              <div className="text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-                {stat.val}
-              </div>
-              <div className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                {stat.change}
+
+              {/* Search & Status Filters */}
+              <div className="flex items-center space-x-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={usersSearch}
+                    onChange={(e) => {
+                      setUsersSearch(e.target.value);
+                      setUsersPage(1);
+                    }}
+                    placeholder="Search name, email, mobile..."
+                    className="w-48 sm:w-60 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+
+                <select
+                  value={usersStatusFilter}
+                  onChange={(e) => {
+                    setUsersStatusFilter(e.target.value);
+                    setUsersPage(1);
+                  }}
+                  className="bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none"
+                >
+                  <option value="all">All Status</option>
+                  <option value="active">Active</option>
+                  <option value="inactive">Banned</option>
+                </select>
               </div>
             </div>
-          );
-        })}
-      </div>
 
-      {/* ======================================================== */}
-      {/* 3. DATA TABLE CONFORMING TO GEMINI.MD STANDARDS          */}
-      {/* Even/Odd Striping, 15 items/page, Right Action Menu,     */}
-      {/* Built-in Search & Filter                                 */}
-      {/* ======================================================== */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-sm overflow-hidden transition-colors">
-        
-        {/* Table Search & Filter Bar */}
-        <div className="p-5 border-b border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              {currentRoleConfig.label} Operations Ledger
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Showing {filteredRecords.length} records matching role permissions
+            {/* Users Data Table with Even/Odd Striping & 15 Items/Page */}
+            <div className="border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm flex-1 flex flex-col bg-white dark:bg-slate-900">
+              <div className="w-full flex-1">
+                <table className="w-full table-fixed text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100/70 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 uppercase tracking-wider font-bold text-[11px] border-b border-slate-200 dark:border-slate-800">
+                      <th className="py-3 px-3.5 w-[26%]">User</th>
+                      <th className="py-3 px-3 w-[20%]">Contact</th>
+                      <th className="py-3 px-3 w-[21%]">Assigned Roles</th>
+                      <th className="py-3 px-2 w-[13%] text-center">Status</th>
+                      <th className="py-3 px-2 w-[10%] text-center">Registered</th>
+                      <th className="py-3 px-4 w-[10%] text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
+                    {usersList.length > 0 ? (
+                      usersList.map((u, idx) => {
+                        const isNearBottom = usersList.length > 3
+                          ? idx >= usersList.length - 2
+                          : idx === usersList.length - 1 && usersList.length > 1;
+
+                        return (
+                          <tr
+                            key={u._id}
+                            onClick={() => handleViewUser(u)}
+                            title="Click to view full user profile in a new tab"
+                            className="transition-colors cursor-pointer hover:bg-sky-50/70 dark:hover:bg-slate-800/80 even:bg-slate-50/60 dark:even:bg-slate-800/30"
+                          >
+                            <td className="py-3.5 px-3.5">
+                              <div className="flex items-start space-x-2.5 min-w-0">
+                                <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">
+                                  {u.name?.charAt(0).toUpperCase() || 'U'}
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <p className="font-bold text-slate-900 dark:text-white truncate" title={u.name}>{u.name}</p>
+                                    {u.isIncomplete && (
+                                      <AlertTriangle
+                                        className="w-3.5 h-3.5 text-amber-500 fill-amber-500/15 shrink-0"
+                                        title={(u.incompleteReasons || []).join(' • ')}
+                                      />
+                                    )}
+                                  </div>
+                                  <p className="text-[11px] text-slate-400 font-mono truncate" title={u._id}>{u._id}</p>
+
+                                  {u.isIncomplete && u.incompleteReasons?.length > 0 && (
+                                    <div className="relative mt-1" onClick={(e) => e.stopPropagation()}>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setIncompletePopoverId(incompletePopoverId === u._id ? null : u._id)
+                                        }
+                                        title={u.incompleteReasons.join(' • ')}
+                                        className="max-w-full inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400 hover:underline text-left"
+                                      >
+                                        <span className="truncate">
+                                          {u.incompleteReasons[0]}
+                                          {u.incompleteReasons.length > 1
+                                            ? ` (+${u.incompleteReasons.length - 1} more)`
+                                            : ''}
+                                        </span>
+                                      </button>
+
+                                      {incompletePopoverId === u._id && (
+                                        <>
+                                          <div
+                                            className="fixed inset-0 z-40"
+                                            onClick={() => setIncompletePopoverId(null)}
+                                          />
+                                          <div
+                                            className={`absolute left-0 w-72 bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/80 rounded-2xl shadow-2xl p-3 z-50 space-y-2 text-left animate-in fade-in zoom-in-95 duration-100 ${
+                                              isNearBottom ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                            }`}
+                                          >
+                                            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100 dark:border-slate-800">
+                                              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                                                <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                                                <span>Incomplete ({u.incompleteReasons.length})</span>
+                                              </span>
+                                              <button
+                                                type="button"
+                                                onClick={() => setIncompletePopoverId(null)}
+                                                className="p-0.5 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                                              >
+                                                <X className="w-3.5 h-3.5" />
+                                              </button>
+                                            </div>
+                                            <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300 list-disc pl-4">
+                                              {u.incompleteReasons.map((reason, rIdx) => (
+                                                <li key={rIdx}>{reason}</li>
+                                              ))}
+                                            </ul>
+                                          </div>
+                                        </>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-3 text-slate-600 dark:text-slate-300 min-w-0">
+                              <p className="truncate" title={u.email}>{u.email}</p>
+                              <p className="text-[11px] text-slate-400 truncate" title={u.mobile}>{u.mobile}</p>
+                            </td>
+                            <td className="py-3.5 px-3">
+                              <div className="flex flex-wrap gap-1 max-h-12 overflow-hidden">
+                                {(u.roles || ['customer']).map((role) => {
+                                  let extraLabel = '';
+                                  let tooltipTitle = role.replace('_', ' ');
+                                  if (role === 'spm' && u.assignedStates?.length > 0) {
+                                    extraLabel = ` (${u.assignedStates.length} State${u.assignedStates.length > 1 ? 's' : ''})`;
+                                    tooltipTitle = `SPM: ${u.assignedStates.join(', ')}`;
+                                  } else if (role === 'dpm' && u.assignedDistricts?.length > 0) {
+                                    extraLabel = ` (${u.assignedDistricts.length} Dist${u.assignedDistricts.length > 1 ? 's' : ''})`;
+                                    tooltipTitle = `DPM: ${u.assignedDistricts.map((d) => `${d.district} (${d.state})`).join(', ')}`;
+                                  } else if (role === 'seller' && u.sellerServiceAreas) {
+                                    const areas = u.sellerServiceAreas;
+                                    if (areas.isAllIndia) {
+                                      extraLabel = ' (All India)';
+                                      tooltipTitle = 'Seller: All India Coverage';
+                                    } else {
+                                      const areaCount =
+                                        (areas.states?.length || 0) +
+                                        (areas.districts?.length || 0) +
+                                        (areas.pincodes?.length || 0);
+                                      if (areaCount > 0) {
+                                        extraLabel = ` (${areaCount} Area${areaCount > 1 ? 's' : ''})`;
+                                        const parts = [];
+                                        if (areas.states?.length) parts.push(`${areas.states.length} State(s)`);
+                                        if (areas.districts?.length) parts.push(`${areas.districts.length} Dist(s)`);
+                                        if (areas.pincodes?.length) parts.push(`${areas.pincodes.length} PIN(s)`);
+                                        tooltipTitle = `Seller: ${parts.join(', ')}`;
+                                      }
+                                    }
+                                  } else if (
+                                    role === 'franchise' &&
+                                    u.franchiseServiceArea?.geometry?.coordinates?.[0]?.length >= 4
+                                  ) {
+                                    const fArea = u.franchiseServiceArea;
+                                    extraLabel = fArea.areaSqKm > 0 ? ` (${fArea.areaSqKm} km²)` : ' (Geofence)';
+                                    tooltipTitle = `Franchise: ${fArea.name || fArea.searchLocation || 'Custom Geofence'}`;
+                                  }
+
+                                  return (
+                                    <span
+                                      key={role}
+                                      title={tooltipTitle}
+                                      className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 truncate"
+                                    >
+                                      {role.replace('_', ' ')}{extraLabel}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-2 text-center">
+                              <div className="inline-flex flex-col items-center gap-1">
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                    u.isActive
+                                      ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
+                                      : 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400'
+                                  }`}
+                                >
+                                  {u.isActive ? 'Active' : 'Banned'}
+                                </span>
+                                {u.isIncomplete && (
+                                  <span
+                                    title={(u.incompleteReasons || []).join(' • ')}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70"
+                                  >
+                                    <AlertTriangle className="w-3 h-3 text-amber-500 shrink-0" />
+                                    <span>Incomplete</span>
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-2 text-center text-slate-500 dark:text-slate-400 text-[11px]">
+                              {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '—'}
+                            </td>
+                            
+                            {/* Right Triple-Dot Dropdown Actions (Directional to prevent clipping) */}
+                            <td onClick={(e) => e.stopPropagation()} className="py-3.5 px-4 text-right">
+                              <div className="relative inline-block text-left">
+                                <button
+                                  onClick={() => setUserActionMenuId(userActionMenuId === u._id ? null : u._id)}
+                                  type="button"
+                                  aria-label="Row Actions"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                                >
+                                  <MoreVertical className="w-4 h-4" />
+                                </button>
+
+                                {userActionMenuId === u._id && (
+                                  <>
+                                    <div className="fixed inset-0 z-40" onClick={() => setUserActionMenuId(null)} />
+                                    <div
+                                      className={`absolute right-0 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-1.5 z-50 space-y-0.5 text-left animate-in fade-in zoom-in-95 duration-100 ${
+                                        isNearBottom ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                      }`}
+                                    >
+                                      {/* View User Details Option */}
+                                      <button
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setUserActionMenuId(null);
+                                          handleViewUser(u);
+                                        }}
+                                        className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40"
+                                      >
+                                        <Eye className="w-3.5 h-3.5 text-sky-500" />
+                                        <span>View Details</span>
+                                      </button>
+
+                                      <button
+                                        onClick={() => {
+                                          setUserToEdit(u);
+                                          setUserModalOpen(true);
+                                          setUserActionMenuId(null);
+                                        }}
+                                        className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                      >
+                                        <Edit className="w-3.5 h-3.5 text-slate-500" />
+                                        <span>Edit User</span>
+                                      </button>
+
+                                      <button
+                                        onClick={() => {
+                                          setUserForRoles(u);
+                                          setManageRolesModalOpen(true);
+                                          setUserActionMenuId(null);
+                                        }}
+                                        className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                      >
+                                        <ShieldCheck className="w-3.5 h-3.5 text-indigo-500" />
+                                        <span>Manage Roles</span>
+                                      </button>
+
+                                      {/* SPM: Manage States Option */}
+                                      {u.roles?.includes('spm') && (
+                                        <button
+                                          onClick={() => {
+                                            setUserForStates(u);
+                                            setManageStatesModalOpen(true);
+                                            setUserActionMenuId(null);
+                                          }}
+                                          className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                                        >
+                                          <MapPin className="w-3.5 h-3.5 text-emerald-500" />
+                                          <span>Manage States</span>
+                                        </button>
+                                      )}
+
+                                      {/* DPM: Manage Districts Option */}
+                                      {u.roles?.includes('dpm') && (
+                                        <button
+                                          onClick={() => {
+                                            setUserForDistricts(u);
+                                            setManageDistrictsModalOpen(true);
+                                            setUserActionMenuId(null);
+                                          }}
+                                          className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                                        >
+                                          <Compass className="w-3.5 h-3.5 text-amber-500" />
+                                          <span>Manage Districts</span>
+                                        </button>
+                                      )}
+
+                                      {/* Seller: Manage Serviceable Areas Option */}
+                                      {u.roles?.includes('seller') && (
+                                        <button
+                                          onClick={() => {
+                                            setUserForSellerAreas(u);
+                                            setManageSellerAreasModalOpen(true);
+                                            setUserActionMenuId(null);
+                                          }}
+                                          className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-sky-700 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40"
+                                        >
+                                          <Store className="w-3.5 h-3.5 text-sky-500" />
+                                          <span>Manage Service Areas</span>
+                                        </button>
+                                      )}
+
+                                      {/* Franchise: Manage Geofence Area Option */}
+                                      {u.roles?.includes('franchise') && (
+                                        <button
+                                          onClick={() => {
+                                            setUserForFranchiseArea(u);
+                                            setManageFranchiseAreaModalOpen(true);
+                                            setUserActionMenuId(null);
+                                          }}
+                                          className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/40"
+                                        >
+                                          <PenTool className="w-3.5 h-3.5 text-teal-500" />
+                                          <span>Manage Geofence</span>
+                                        </button>
+                                      )}
+
+                                      <button
+                                        onClick={() => {
+                                          setUserToBan(u);
+                                          setUserBanModalOpen(true);
+                                          setUserActionMenuId(null);
+                                        }}
+                                        className={`w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                                          u.isActive
+                                            ? 'text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                                            : 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                                        }`}
+                                      >
+                                        {u.isActive ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
+                                        <span>{u.isActive ? 'Ban Account' : 'Unban Account'}</span>
+                                      </button>
+
+                                      <div className="border-t border-slate-100 dark:border-slate-800 my-1" />
+
+                                      <button
+                                        onClick={() => {
+                                          setUserToDelete(u);
+                                          setUserDeleteModalOpen(true);
+                                          setUserActionMenuId(null);
+                                        }}
+                                        className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        <span>Delete User</span>
+                                      </button>
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <tr>
+                        <td colSpan={6} className="py-8 text-center text-slate-400">
+                          {usersLoading ? 'Loading users...' : 'No users found matching query.'}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination (15 items/page) */}
+              <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <div>
+                  Showing <span className="font-bold text-slate-700 dark:text-slate-200">{usersList.length}</span> of{' '}
+                  <span className="font-bold text-slate-700 dark:text-slate-200">{usersTotal}</span> users (15 per page)
+                </div>
+
+                <div className="flex items-center space-x-1">
+                  <button
+                    onClick={() => setUsersPage((p) => Math.max(p - 1, 1))}
+                    disabled={usersPage === 1}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <span className="px-3 py-1 font-semibold text-slate-800 dark:text-slate-200">
+                    Page {usersPage} of {Math.ceil(usersTotal / ITEMS_PER_PAGE) || 1}
+                  </span>
+                  <button
+                    onClick={() => setUsersPage((p) => p + 1)}
+                    disabled={usersPage >= Math.ceil(usersTotal / ITEMS_PER_PAGE)}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        )}
+
+        {/* ======================================================== */}
+        {/* CONTENT VIEW 2: USER ROLES MANAGEMENT                    */}
+        {/* Lists all roles with Edit, Delete (Modal)                */}
+        {/* Top button: Add Role                                     */}
+        {/* ======================================================== */}
+        {activeMenuId === 'roles' && (
+          <div className="space-y-4 flex-1 flex flex-col">
+            
+            {/* Top Toolbar: Add Role Button & Search */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center space-x-2">
+                <button
+                  onClick={() => {
+                    setRoleToEdit(null);
+                    setRoleModalOpen(true);
+                  }}
+                  type="button"
+                  className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition-all shadow-md shadow-purple-600/20 active:scale-[0.98]"
+                >
+                  <ShieldPlus className="w-4 h-4" />
+                  <span>Add Role</span>
+                </button>
+
+                <button
+                  onClick={fetchRoles}
+                  disabled={rolesLoading}
+                  type="button"
+                  className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  title="Refresh Roles"
+                >
+                  <RefreshCw className={`w-4 h-4 ${rolesLoading ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={rolesSearch}
+                  onChange={(e) => {
+                    setRolesSearch(e.target.value);
+                    setRolesPage(1);
+                  }}
+                  placeholder="Search roles or department..."
+                  className="w-48 sm:w-60 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-purple-500"
+                />
+              </div>
+            </div>
+
+            {/* Roles Data Table */}
+            <div className="border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm flex-1 flex flex-col bg-white dark:bg-slate-900">
+              <div className="w-full flex-1">
+                <table className="w-full table-fixed text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100/70 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 uppercase tracking-wider font-bold text-[11px] border-b border-slate-200 dark:border-slate-800">
+                      <th className="py-3 px-3.5 w-[23%]">Role Key</th>
+                      <th className="py-3 px-3 w-[25%]">Display Name & Desc</th>
+                      <th className="py-3 px-3 w-[18%]">Department</th>
+                      <th className="py-3 px-2 w-[8%] text-center">Level</th>
+                      <th className="py-3 px-2 w-[14%] text-center">Assigned Users</th>
+                      <th className="py-3 px-4 w-[12%] text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
+                    {rolesList.length > 0 ? (
+                      rolesList.map((r, idx) => {
+                        const isCoreRole = ['super_admin', 'customer', 'admin'].includes(r.name);
+                        const isNearBottom = rolesList.length > 3
+                          ? idx >= rolesList.length - 2
+                          : idx === rolesList.length - 1 && rolesList.length > 1;
+
+                        return (
+                          <tr
+                            key={r._id || r.name}
+                            className="transition-colors hover:bg-sky-50/50 dark:hover:bg-slate-800/80 even:bg-slate-50/60 dark:even:bg-slate-800/30"
+                          >
+                            <td className="py-3.5 px-3.5">
+                              <span className="font-mono font-bold text-purple-600 dark:text-purple-400 block" title={r.name}>
+                                {r.name}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-3 min-w-0">
+                              <p className="font-bold text-slate-900 dark:text-white truncate" title={r.displayName}>
+                                {r.displayName}
+                              </p>
+                              <p className="text-[11px] text-slate-400 truncate" title={r.description || ''}>
+                                {r.description || 'System defined role'}
+                              </p>
+                            </td>
+                            <td className="py-3.5 px-3">
+                              <span className="capitalize text-slate-600 dark:text-slate-300 truncate block" title={r.department?.replace('_', ' ')}>
+                                {r.department?.replace('_', ' ')}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-2 text-center">
+                              <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                                Lvl {r.level}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-2 text-center font-bold text-slate-900 dark:text-white">
+                              {r.userCount || 0} user(s)
+                            </td>
+
+                            {/* Triple-Dot Actions (Directional to prevent clipping) */}
+                            <td className="py-3.5 px-4 text-right">
+                              <div className="relative inline-block text-left">
+                                <button
+                                  onClick={() => setRoleActionMenuId(roleActionMenuId === r._id ? null : r._id)}
+                                  type="button"
+                                  aria-label="Row Actions"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                                >
+                                  <MoreVertical className="w-4 h-4" />
+                                </button>
+
+                                {roleActionMenuId === r._id && (
+                                  <>
+                                    <div className="fixed inset-0 z-40" onClick={() => setRoleActionMenuId(null)} />
+                                    <div
+                                      className={`absolute right-0 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-1.5 z-50 space-y-0.5 text-left animate-in fade-in zoom-in-95 duration-100 ${
+                                        isNearBottom ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                      }`}
+                                    >
+                                      <button
+                                        onClick={() => {
+                                          setRoleToEdit(r);
+                                          setRoleModalOpen(true);
+                                          setRoleActionMenuId(null);
+                                        }}
+                                        className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                      >
+                                        <Edit className="w-3.5 h-3.5 text-purple-500" />
+                                        <span>Edit Role</span>
+                                      </button>
+
+                                      <button
+                                        onClick={() => {
+                                          setRoleForDocSettings(r);
+                                          setRoleDocSettingsModalOpen(true);
+                                          setRoleActionMenuId(null);
+                                        }}
+                                        className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                      >
+                                        <FileCheck className="w-3.5 h-3.5 text-indigo-500" />
+                                        <span>Document Settings</span>
+                                      </button>
+
+                                      {!isCoreRole && (
+                                        <button
+                                          onClick={() => {
+                                            setRoleToDelete(r);
+                                            setRoleDeleteModalOpen(true);
+                                            setRoleActionMenuId(null);
+                                          }}
+                                          className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                          <span>Delete Role</span>
+                                        </button>
+                                      )}
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <tr>
+                        <td colSpan={6} className="py-8 text-center text-slate-400">
+                          {rolesLoading ? 'Loading roles...' : 'No roles matching query.'}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Roles Pagination (15 items/page) */}
+              <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <div>
+                  Showing <span className="font-bold text-slate-700 dark:text-slate-200">{rolesList.length}</span> of{' '}
+                  <span className="font-bold text-slate-700 dark:text-slate-200">{rolesTotal}</span> roles (15 per page)
+                </div>
+
+                <div className="flex items-center space-x-1">
+                  <button
+                    onClick={() => setRolesPage((p) => Math.max(p - 1, 1))}
+                    disabled={rolesPage === 1}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <span className="px-3 py-1 font-semibold text-slate-800 dark:text-slate-200">
+                    Page {rolesPage} of {Math.ceil(rolesTotal / ITEMS_PER_PAGE) || 1}
+                  </span>
+                  <button
+                    onClick={() => setRolesPage((p) => p + 1)}
+                    disabled={rolesPage >= Math.ceil(rolesTotal / ITEMS_PER_PAGE)}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        )}
+
+        {/* ======================================================== */}
+        {/* CONTENT VIEW: DOCUMENT TYPES MANAGEMENT                  */}
+        {/* Lists all document types with Add, Edit, Delete (Modal)   */}
+        {/* Server-side search & pagination                          */}
+        {/* ======================================================== */}
+        {activeMenuId === 'document_types' && (
+          <div className="space-y-4 flex-1 flex flex-col">
+            
+            {/* Top Toolbar: Add Document Type Button & Search */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center space-x-2">
+                <button
+                  onClick={() => {
+                    setDocTypeToEdit(null);
+                    setDocTypeModalOpen(true);
+                  }}
+                  type="button"
+                  className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-all shadow-md shadow-sky-600/20 active:scale-[0.98]"
+                >
+                  <FilePlus className="w-4 h-4" />
+                  <span>Add Document Type</span>
+                </button>
+
+                <button
+                  onClick={fetchDocTypes}
+                  disabled={docTypesLoading}
+                  type="button"
+                  className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  title="Refresh Document Types"
+                >
+                  <RefreshCw className={`w-4 h-4 ${docTypesLoading ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={docTypesSearch}
+                  onChange={(e) => {
+                    setDocTypesSearch(e.target.value);
+                    setDocTypesPage(1);
+                  }}
+                  placeholder="Search document name or code..."
+                  className="w-48 sm:w-60 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
+                />
+              </div>
+            </div>
+
+            {/* Document Types Data Table */}
+            <div className="border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm flex-1 flex flex-col bg-white dark:bg-slate-900">
+              <div className="w-full flex-1">
+                <table className="w-full table-fixed text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100/70 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 uppercase tracking-wider font-bold text-[11px] border-b border-slate-200 dark:border-slate-800">
+                      <th className="py-3 px-3.5 w-[32%]">Document Name</th>
+                      <th className="py-3 px-3 w-[22%]">Code</th>
+                      <th className="py-3 px-3 w-[24%]">Description</th>
+                      <th className="py-3 px-2 w-[10%] text-center">Status</th>
+                      <th className="py-3 px-4 w-[12%] text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
+                    {docTypesList.length > 0 ? (
+                      docTypesList.map((d, idx) => {
+                        const isNearBottom = docTypesList.length > 3
+                          ? idx >= docTypesList.length - 2
+                          : idx === docTypesList.length - 1 && docTypesList.length > 1;
+
+                        return (
+                          <tr
+                            key={d._id || d.code}
+                            className="transition-colors hover:bg-sky-50/50 dark:hover:bg-slate-800/80 even:bg-slate-50/60 dark:even:bg-slate-800/30"
+                          >
+                            <td className="py-3.5 px-3.5">
+                              <div className="flex items-center space-x-2.5 min-w-0">
+                                <div className="w-8 h-8 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0 border border-sky-200/50 dark:border-sky-800/50">
+                                  <FileCheck className="w-4 h-4" />
+                                </div>
+                                <span className="font-bold text-slate-900 dark:text-white truncate block" title={d.name}>
+                                  {d.name}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-3">
+                              <span className="font-mono font-bold text-sky-600 dark:text-sky-400 truncate block" title={d.code}>
+                                {d.code}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-3 text-slate-600 dark:text-slate-300">
+                              <p className="truncate" title={d.description || ''}>
+                                {d.description || '—'}
+                              </p>
+                            </td>
+                            <td className="py-3.5 px-2 text-center">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                  d.isActive
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
+                                    : 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400'
+                                }`}
+                              >
+                                {d.isActive ? 'Active' : 'Inactive'}
+                              </span>
+                            </td>
+
+                            {/* Triple-Dot Actions (Directional to prevent clipping) */}
+                            <td className="py-3.5 px-4 text-right">
+                              <div className="relative inline-block text-left">
+                                <button
+                                  onClick={() => setDocTypeActionMenuId(docTypeActionMenuId === d._id ? null : d._id)}
+                                  type="button"
+                                  aria-label="Row Actions"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                                >
+                                  <MoreVertical className="w-4 h-4" />
+                                </button>
+
+                                {docTypeActionMenuId === d._id && (
+                                  <>
+                                    <div className="fixed inset-0 z-40" onClick={() => setDocTypeActionMenuId(null)} />
+                                    <div
+                                      className={`absolute right-0 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-1.5 z-50 space-y-0.5 text-left animate-in fade-in zoom-in-95 duration-100 ${
+                                        isNearBottom ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                      }`}
+                                    >
+                                      <button
+                                        onClick={() => {
+                                          setDocTypeToEdit(d);
+                                          setDocTypeModalOpen(true);
+                                          setDocTypeActionMenuId(null);
+                                        }}
+                                        className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                      >
+                                        <Edit className="w-3.5 h-3.5 text-sky-500" />
+                                        <span>Edit Document Type</span>
+                                      </button>
+
+                                      <button
+                                        onClick={() => {
+                                          setDocTypeToDelete(d);
+                                          setDocTypeDeleteModalOpen(true);
+                                          setDocTypeActionMenuId(null);
+                                        }}
+                                        className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        <span>Delete Document Type</span>
+                                      </button>
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-slate-400">
+                          {docTypesLoading ? 'Loading document types...' : 'No document types matching query.'}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination (15 items/page) */}
+              <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                <div>
+                  Showing <span className="font-bold text-slate-700 dark:text-slate-200">{docTypesList.length}</span> of{' '}
+                  <span className="font-bold text-slate-700 dark:text-slate-200">{docTypesTotal}</span> document types (15 per page)
+                </div>
+
+                <div className="flex items-center space-x-1">
+                  <button
+                    onClick={() => setDocTypesPage((p) => Math.max(p - 1, 1))}
+                    disabled={docTypesPage === 1}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <span className="px-3 py-1 font-semibold text-slate-800 dark:text-slate-200">
+                    Page {docTypesPage} of {Math.ceil(docTypesTotal / ITEMS_PER_PAGE) || 1}
+                  </span>
+                  <button
+                    onClick={() => setDocTypesPage((p) => p + 1)}
+                    disabled={docTypesPage >= Math.ceil(docTypesTotal / ITEMS_PER_PAGE)}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        )}
+
+        {/* ======================================================== */}
+        {/* CONTENT VIEW 3: OVERVIEW / KPI SUMMARY                   */}
+        {/* ======================================================== */}
+        {activeMenuId === 'overview' && (
+          <div className="space-y-6 flex-1">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              {[
+                { label: 'Platform Revenue', val: '₹4,82,500', icon: DollarSign, color: 'text-emerald-500', change: '+14.2% MoM' },
+                { label: 'Active Users', val: '1,420', icon: Users, color: 'text-sky-500', change: 'Online & Verified' },
+                { label: 'Franchise Hubs', val: '18 Hubs', icon: Building2, color: 'text-indigo-500', change: 'All Active' },
+                { label: 'Fulfillment SLA', val: '98.6%', icon: TrendingUp, color: 'text-purple-500', change: 'Target 95%' },
+              ].map((stat, idx) => {
+                const Icon = stat.icon;
+                return (
+                  <div key={idx} className="bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 shadow-sm space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{stat.label}</span>
+                      <Icon className={`w-4 h-4 ${stat.color}`} />
+                    </div>
+                    <div className="text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+                      {stat.val}
+                    </div>
+                    <div className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      {stat.change}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="p-6 bg-slate-50/70 dark:bg-slate-800/40 rounded-3xl border border-slate-200/80 dark:border-slate-800 space-y-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Quick Portal Navigation
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                Use the left-hand navigation pane to filter and navigate across authorized modules. If you have administrative privileges, explore <span className="font-semibold text-sky-600 dark:text-sky-400">User Management</span> to inspect registered accounts, assign jurisdictional roles, ban abusive sessions, or manage role hierarchies.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* ======================================================== */}
+        {/* CONTENT VIEW 4: SITE MANAGEMENT - CONTACT DETAILS         */}
+        {/* ======================================================== */}
+        {activeMenuId === 'contact_details' && (
+          <ContactDetailsForm />
+        )}
+
+        {/* ======================================================== */}
+        {/* CONTENT VIEW 5: SITE MANAGEMENT - ABOUT US                */}
+        {/* ======================================================== */}
+        {activeMenuId === 'about_us' && (
+          <AboutUsEditor />
+        )}
+
+        {/* Fallback for other items */}
+        {activeMenuId !== 'users' &&
+          activeMenuId !== 'roles' &&
+          activeMenuId !== 'document_types' &&
+          activeMenuId !== 'overview' &&
+          activeMenuId !== 'contact_details' &&
+          activeMenuId !== 'about_us' && (
+          <div className="p-10 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-3xl space-y-2">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+              {currentMenuItem?.label}
+            </h3>
+            <p className="text-xs text-slate-400">
+              Module active for role: {activeRole}. Content ledger configured for live operations.
             </p>
           </div>
+        )}
 
-          <div className="flex items-center space-x-2">
-            {/* Search Input */}
-            <div className="relative flex-1 sm:w-64">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => {
-                  setSearchTerm(e.target.value);
-                  setCurrentPage(1);
-                }}
-                placeholder="Search records or IDs..."
-                className="w-full bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
-              />
-            </div>
+      </main>
 
-            {/* Status Filter */}
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none"
-            >
-              <option value="all">All Statuses</option>
-              <option value="active">Active</option>
-              <option value="pending">Pending</option>
-              <option value="low stock">Low Stock</option>
-              <option value="completed">Completed</option>
-            </select>
-          </div>
-        </div>
+      {/* ======================================================== */}
+      {/* DIALOGS & MODAL BOXES (No JS browser alerts/confirms!)    */}
+      {/* ======================================================== */}
 
-        {/* The Responsive Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-slate-100/70 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 uppercase tracking-wider font-bold text-[11px] border-b border-slate-200 dark:border-slate-800">
-                <th className="py-3 px-4">Entity ID</th>
-                <th className="py-3 px-4">Entity Name</th>
-                <th className="py-3 px-4">Category</th>
-                <th className="py-3 px-4">Assignee / Jurisdiction</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4">Volume</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
-              {paginatedRecords.length > 0 ? (
-                paginatedRecords.map((item, idx) => (
-                  <tr
-                    key={item.id}
-                    className="transition-colors hover:bg-sky-50/50 dark:hover:bg-slate-800/80 even:bg-slate-50/60 dark:even:bg-slate-800/30"
-                  >
-                    <td className="py-3.5 px-4 font-mono font-bold text-sky-600 dark:text-sky-400">
-                      {item.id}
-                    </td>
-                    <td className="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">
-                      {item.name}
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300">
-                      {item.category}
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300">
-                      {item.assignedTo}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                          item.status === 'Active' || item.status === 'Completed'
-                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
-                            : item.status === 'Pending' || item.status === 'Processing'
-                            ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400'
-                            : 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400'
-                        }`}
-                      >
-                        {item.status}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-white">
-                      {item.revenue}
-                    </td>
-                    
-                    {/* Far-Right Triple-Dot Action Menu */}
-                    <td className="py-3.5 px-4 text-right relative">
-                      <button
-                        onClick={() => setActiveActionRow(activeActionRow === item.id ? null : item.id)}
-                        type="button"
-                        aria-label="Row Actions"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-                      >
-                        <MoreVertical className="w-4 h-4" />
-                      </button>
+      {/* 1. User Delete Confirmation Modal */}
+      <ConfirmDeleteModal
+        isOpen={userDeleteModalOpen}
+        title="Delete User Account"
+        message="Are you sure you want to delete this user? Their profile, roles, and session access will be permanently removed."
+        itemName={userToDelete ? `${userToDelete.name} (${userToDelete.email})` : ''}
+        onConfirm={handleDeleteUserConfirm}
+        onClose={() => {
+          setUserDeleteModalOpen(false);
+          setUserToDelete(null);
+        }}
+      />
 
-                      {activeActionRow === item.id && (
-                        <div 
-                          onMouseLeave={() => setActiveActionRow(null)}
-                          className="absolute right-4 top-10 w-36 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl p-1 z-30 space-y-0.5 animate-in fade-in duration-100 text-left"
-                        >
-                          <button
-                            onClick={() => {
-                              toast.info(`Viewing ${item.id}`);
-                              setActiveActionRow(null);
-                            }}
-                            type="button"
-                            className="w-full flex items-center space-x-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-sky-500" />
-                            <span>View Details</span>
-                          </button>
-                          <button
-                            onClick={() => {
-                              toast.info(`Editing ${item.id}`);
-                              setActiveActionRow(null);
-                            }}
-                            type="button"
-                            className="w-full flex items-center space-x-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                          >
-                            <Edit className="w-3.5 h-3.5 text-emerald-500" />
-                            <span>Edit Entity</span>
-                          </button>
-                          <button
-                            onClick={() => {
-                              toast.warning(`Archive requested for ${item.id}`);
-                              setActiveActionRow(null);
-                            }}
-                            type="button"
-                            className="w-full flex items-center space-x-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>Archive</span>
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400">
-                    No records found matching current query.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+      {/* 1b. User Ban / Unban Confirmation Modal */}
+      <ConfirmBanModal
+        isOpen={userBanModalOpen}
+        user={userToBan}
+        loading={userBanLoading}
+        onConfirm={handleConfirmToggleBan}
+        onClose={() => {
+          setUserBanModalOpen(false);
+          setUserToBan(null);
+        }}
+      />
 
-        {/* Responsive Pagination Controls at the Bottom (15 items/page) */}
-        <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-          <div>
-            Showing{' '}
-            <span className="font-bold text-slate-700 dark:text-slate-200">
-              {filteredRecords.length === 0 ? 0 : (currentPage - 1) * ITEMS_PER_PAGE + 1}
-            </span>{' '}
-            to{' '}
-            <span className="font-bold text-slate-700 dark:text-slate-200">
-              {Math.min(currentPage * ITEMS_PER_PAGE, filteredRecords.length)}
-            </span>{' '}
-            of <span className="font-bold text-slate-700 dark:text-slate-200">{filteredRecords.length}</span> entries (15 per page)
-          </div>
+      {/* 2. Role Delete Confirmation Modal */}
+      <ConfirmDeleteModal
+        isOpen={roleDeleteModalOpen}
+        title="Delete System Role"
+        message="Are you sure you want to delete this role? This cannot be undone."
+        itemName={roleToDelete ? `${roleToDelete.displayName} (${roleToDelete.name})` : ''}
+        onConfirm={handleDeleteRoleConfirm}
+        onClose={() => {
+          setRoleDeleteModalOpen(false);
+          setRoleToDelete(null);
+        }}
+      />
 
-          <div className="flex items-center space-x-1">
-            <button
-              onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-              disabled={currentPage === 1}
-              type="button"
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <span className="px-3 py-1 font-semibold text-slate-800 dark:text-slate-200">
-              Page {currentPage} of {totalPages}
-            </span>
-            <button
-              onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
-              disabled={currentPage === totalPages}
-              type="button"
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+      {/* 3. Add / Edit User Modal */}
+      <UserFormModal
+        isOpen={userModalOpen}
+        userToEdit={userToEdit}
+        onClose={() => {
+          setUserModalOpen(false);
+          setUserToEdit(null);
+        }}
+        onSuccess={fetchUsers}
+      />
 
-      </div>
+      {/* 4. Manage Roles Modal */}
+      <ManageUserRolesModal
+        isOpen={manageRolesModalOpen}
+        user={userForRoles}
+        onClose={() => {
+          setManageRolesModalOpen(false);
+          setUserForRoles(null);
+        }}
+        onSuccess={fetchUsers}
+      />
+
+      {/* 5. Add / Edit Role Modal */}
+      <RoleFormModal
+        isOpen={roleModalOpen}
+        roleToEdit={roleToEdit}
+        onClose={() => {
+          setRoleModalOpen(false);
+          setRoleToEdit(null);
+        }}
+        onSuccess={fetchRoles}
+      />
+
+      {/* 6. Role Document Settings Modal */}
+      <RoleDocumentSettingsModal
+        isOpen={roleDocSettingsModalOpen}
+        role={roleForDocSettings}
+        onClose={() => {
+          setRoleDocSettingsModalOpen(false);
+          setRoleForDocSettings(null);
+        }}
+        onSuccess={fetchRoles}
+      />
+
+      {/* 7. Add / Edit Document Type Modal */}
+      <DocumentTypeFormModal
+        isOpen={docTypeModalOpen}
+        docToEdit={docTypeToEdit}
+        onClose={() => {
+          setDocTypeModalOpen(false);
+          setDocTypeToEdit(null);
+        }}
+        onSuccess={fetchDocTypes}
+      />
+
+      {/* 8. Document Type Delete Confirmation Modal */}
+      <ConfirmDeleteModal
+        isOpen={docTypeDeleteModalOpen}
+        title="Delete Document Type"
+        message="Are you sure you want to delete this document type? This may affect role document requirements."
+        itemName={docTypeToDelete ? `${docTypeToDelete.name} (${docTypeToDelete.code})` : ''}
+        onConfirm={handleDeleteDocTypeConfirm}
+        onClose={() => {
+          setDocTypeDeleteModalOpen(false);
+          setDocTypeToDelete(null);
+        }}
+      />
+
+      {/* 9. Manage States Jurisdiction Modal (SPM) */}
+      <ManageStatesModal
+        isOpen={manageStatesModalOpen}
+        user={userForStates}
+        onClose={() => {
+          setManageStatesModalOpen(false);
+          setUserForStates(null);
+        }}
+        onSuccess={fetchUsers}
+      />
+
+      {/* 10. Manage Districts Jurisdiction Modal (DPM) */}
+      <ManageDistrictsModal
+        isOpen={manageDistrictsModalOpen}
+        user={userForDistricts}
+        onClose={() => {
+          setManageDistrictsModalOpen(false);
+          setUserForDistricts(null);
+        }}
+        onSuccess={fetchUsers}
+      />
+
+      {/* 11. Manage Seller Serviceable Areas Modal */}
+      <ManageSellerAreasModal
+        isOpen={manageSellerAreasModalOpen}
+        user={userForSellerAreas}
+        onClose={() => {
+          setManageSellerAreasModalOpen(false);
+          setUserForSellerAreas(null);
+        }}
+        onSuccess={fetchUsers}
+      />
+
+      {/* 12. Manage Franchise Geofence Modal */}
+      <ManageFranchiseAreaModal
+        isOpen={manageFranchiseAreaModalOpen}
+        user={userForFranchiseArea}
+        onClose={() => {
+          setManageFranchiseAreaModalOpen(false);
+          setUserForFranchiseArea(null);
+        }}
+        onSuccess={fetchUsers}
+      />
 
     </div>
   );

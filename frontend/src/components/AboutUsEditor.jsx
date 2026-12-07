@@ -1,0 +1,194 @@
+import { useState, useEffect } from 'react';
+import ReactQuill from 'react-quill-new';
+import 'react-quill-new/dist/quill.snow.css';
+import { FileText, Save, RefreshCw, HelpCircle, Eye } from 'lucide-react';
+import { toast } from 'react-toastify';
+import apiClient from '../utils/apiClient';
+
+const quillModules = {
+  toolbar: [
+    [{ header: [1, 2, 3, false] }],
+    ['bold', 'italic', 'underline', 'strike'],
+    [{ list: 'ordered' }, { list: 'bullet' }],
+    ['blockquote', 'code-block'],
+    [{ color: [] }, { background: [] }],
+    ['link', 'clean'],
+  ],
+};
+
+const quillFormats = [
+  'header',
+  'bold',
+  'italic',
+  'underline',
+  'strike',
+  'list',
+  'bullet',
+  'blockquote',
+  'code-block',
+  'color',
+  'background',
+  'link',
+];
+
+export default function AboutUsEditor() {
+  const [title, setTitle] = useState('About Bazardoot Ecommerce');
+  const [content, setContent] = useState('');
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [previewMode, setPreviewMode] = useState(false);
+
+  // Fetch current About Us content
+  const fetchAboutUs = async () => {
+    setLoading(true);
+    try {
+      const res = await apiClient.get('/api/site-settings');
+      const about = res.data?.data?.aboutUs;
+      if (about) {
+        setTitle(about.title || 'About Bazardoot Ecommerce');
+        setContent(about.content || '');
+        setLastUpdated(about.updatedAt);
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to load About Us content.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAboutUs();
+  }, []);
+
+  const handleSave = async (e) => {
+    e?.preventDefault();
+    setSaving(true);
+    try {
+      await apiClient.put('/api/site-settings/about', {
+        title,
+        content,
+      });
+      setLastUpdated(new Date());
+      toast.success('About Us content drafted and saved successfully!');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to save About Us.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center p-12 space-y-3 text-slate-400">
+        <RefreshCw className="w-6 h-6 animate-spin text-sky-500" />
+        <span className="text-xs">Loading About Us content from database...</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6 max-w-4xl">
+      {/* Information Header */}
+      <div className="bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900/60 rounded-2xl p-4 sm:p-5 flex items-start space-x-3 text-xs text-sky-900 dark:text-sky-200">
+        <HelpCircle className="w-5 h-5 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+        <div className="space-y-1">
+          <p className="font-bold">About Us Content Editor</p>
+          <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+            Draft, format, and publish your company narrative, mission, and operational reach using the rich text editor. Content configured here is immediately rendered on the public <span className="font-semibold text-sky-600 dark:text-sky-400">About Us</span> page.
+          </p>
+        </div>
+      </div>
+
+      {/* Editor Card */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center space-x-2">
+            <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Draft About Us Page
+            </h2>
+            {lastUpdated && (
+              <span className="text-[10px] text-slate-400">
+                (Last updated: {new Date(lastUpdated).toLocaleDateString()})
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center space-x-2">
+            <button
+              type="button"
+              onClick={() => setPreviewMode(!previewMode)}
+              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors"
+            >
+              <Eye className="w-3.5 h-3.5 text-slate-500" />
+              <span>{previewMode ? 'Back to Editor' : 'Live Preview'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Page Title */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+            Page Heading Title
+          </label>
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="About Bazardoot Ecommerce"
+            className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500 transition-colors font-bold"
+          />
+        </div>
+
+        {/* Rich Text Editor / Preview */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+            Page Narrative (Rich Text Editor)
+          </label>
+
+          {previewMode ? (
+            <div className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 prose prose-sm dark:prose-invert max-w-none min-h-[300px]">
+              <h1 className="text-xl font-bold mb-4">{title}</h1>
+              <div dangerouslySetInnerHTML={{ __html: content }} />
+            </div>
+          ) : (
+            <div className="quill-wrapper rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40">
+              <ReactQuill
+                theme="snow"
+                value={content}
+                onChange={setContent}
+                modules={quillModules}
+                formats={quillFormats}
+                placeholder="Draft your story, vision, core values and multi-tier operations here..."
+                className="min-h-[260px] text-slate-900 dark:text-slate-100"
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Save Button */}
+      <div className="flex justify-end pt-2">
+        <button
+          type="button"
+          onClick={handleSave}
+          disabled={saving}
+          className="inline-flex items-center space-x-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white text-xs font-bold shadow-md shadow-sky-600/20 transition-all disabled:opacity-50"
+        >
+          {saving ? (
+            <>
+              <RefreshCw className="w-4 h-4 animate-spin" />
+              <span>Saving Content...</span>
+            </>
+          ) : (
+            <>
+              <Save className="w-4 h-4" />
+              <span>Save About Us</span>
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -45,9 +45,19 @@ if (process.env.NODE_ENV === 'development') {
 // - Models in /models folder
 const healthRoute = require('./route/healthRoute');
 const authRoute = require('./route/authRoute');
+const userRoute = require('./route/userRoute');
+const roleRoute = require('./route/roleRoute');
+const siteSettingRoute = require('./route/siteSettingRoute');
+const documentTypeRoute = require('./route/documentTypeRoute');
+const stateRoute = require('./route/stateRoute');
 
 app.use('/api/health', healthRoute);
 app.use('/api/auth', authRoute);
+app.use('/api/users', userRoute);
+app.use('/api/roles', roleRoute);
+app.use('/api/site-settings', siteSettingRoute);
+app.use('/api/document-types', documentTypeRoute);
+app.use('/api/states', stateRoute);
 
 // Root API route
 app.get('/api', (req, res) => {

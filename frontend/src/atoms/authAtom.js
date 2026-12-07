@@ -20,11 +20,13 @@ export const authAtom = atom('auth', () => ({
   user: getInitialUser(),
   loading: true,
   activeRole: getInitialActiveRole(),
+  isBanned: false,
+  bannedMessage: '',
 }));
 
 export function useAuth() {
   const [authState, setAuthState] = useAtomState(authAtom);
-  const { user, loading, activeRole } = authState;
+  const { user, loading, activeRole, isBanned, bannedMessage } = authState;
 
   const switchRole = useCallback((newRole) => {
     localStorage.setItem('bd_active_role', newRole);
@@ -35,20 +37,47 @@ export function useAuth() {
     return newRole;
   }, [setAuthState]);
 
-  // Synchronize session on expired auth event
+  const clearBanned = useCallback(() => {
+    setAuthState((prev) => ({
+      ...prev,
+      isBanned: false,
+      bannedMessage: '',
+    }));
+  }, [setAuthState]);
+
+  // Synchronize session on expired auth event or banned account event
   useEffect(() => {
     const handleSessionExpired = () => {
+      setAuthState((prev) => ({
+        ...prev,
+        user: null,
+        loading: false,
+        activeRole: 'customer',
+      }));
+      localStorage.removeItem('bd_active_role');
+    };
+
+    const handleUserBanned = (e) => {
       setAuthState({
         user: null,
         loading: false,
         activeRole: 'customer',
+        isBanned: true,
+        bannedMessage:
+          e?.detail?.message ||
+          "You're banned. Contact the customer support to get unbanned.",
       });
+      localStorage.removeItem('bd_access_token');
+      localStorage.removeItem('bd_refresh_token');
+      localStorage.removeItem('bd_user');
       localStorage.removeItem('bd_active_role');
     };
 
     window.addEventListener('bd:auth_session_expired', handleSessionExpired);
+    window.addEventListener('bd:user_banned', handleUserBanned);
     return () => {
       window.removeEventListener('bd:auth_session_expired', handleSessionExpired);
+      window.removeEventListener('bd:user_banned', handleUserBanned);
     };
   }, [setAuthState]);
 
@@ -201,7 +230,8 @@ export function useAuth() {
   // 5. Logout
   const logout = async () => {
     try {
-      await apiClient.post('/api/auth/logout');
+      const refreshToken = apiClient.getRefreshToken();
+      await apiClient.post('/api/auth/logout', refreshToken ? { refreshToken } : {});
     } catch (e) {
       console.error('Logout error:', e);
     } finally {
@@ -209,6 +239,8 @@ export function useAuth() {
         user: null,
         loading: false,
         activeRole: 'customer',
+        isBanned: false,
+        bannedMessage: '',
       });
       apiClient.clearTokens();
       localStorage.removeItem('bd_active_role');
@@ -221,6 +253,9 @@ export function useAuth() {
     isAuthenticated: Boolean(user),
     activeRole,
     switchRole,
+    isBanned,
+    bannedMessage,
+    clearBanned,
     apiClient,
     loginWithPassword,
     sendOtp,

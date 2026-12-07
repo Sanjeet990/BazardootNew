@@ -50,6 +50,7 @@ This document contains essential instructions and rules for Gemini (and any AI a
    - Use `setPageMeta({ title, description, keywords })` from `frontend/src/utils/seo.js`.
 6. **Modals & Confirmation Dialogs**:
    - Any modal or user confirmation MUST be rendered as an accessible, themed modal box component (supporting both light and dark themes).
+   - **MANDATORY**: Any delete or destructive operation MUST be confirmed using a themed confirmation modal dialog first. Never execute a deletion silently or without explicit modal confirmation.
    - **STRICTLY PROHIBITED**: Native browser JavaScript dialogs (e.g. `window.alert()`, `window.confirm()`, or `window.prompt()`) must NEVER be used.
 7. **User Feedback & Notifications (React-Toastify)**:
    - Any success, error, warning, or informational message MUST use `react-toastify`. Integrate and trigger toasts via `toast.success()`, `toast.error()`, `toast.warning()`, and `toast.info()`.
@@ -59,9 +60,12 @@ This document contains essential instructions and rules for Gemini (and any AI a
    - Do NOT use arbitrary SVGs, FontAwesome, or other icon libraries when a Lucide icon is available.
 9. **Data Table Standards**:
    - **Even/Odd Striping**: Tables by default MUST feature alternating row colors (e.g., `even:bg-slate-50 dark:even:bg-slate-800/50`).
+   - **Zero Horizontal Scrolling (No Horizontal Scroll)**: Data tables MUST NOT have horizontal scrollbars (`overflow-x-hidden`). Horizontally, no scrollbar should ever be present. Tables must use fixed or proportional layouts (`table-fixed w-full`), defined column percentage widths, text truncation with title tooltips (`truncate`, `min-w-0`), and compact cell padding (`px-3`) so that all columns fit smoothly within the available viewport/container width.
    - **Row Actions Dropdown**: Row actions MUST be positioned at the far right of the row using a triple-dot dropdown menu (`MoreVertical` or `MoreHorizontal` from `lucide-react`).
+   - **Dropdown Boundary & Clipping Prevention**: Row action dropdown menus must NEVER get clipped or hidden under table borders or overflow containers, and must not cause unnecessary vertical scrollbars. Dropdowns on rows near the bottom (or when few rows are displayed) MUST open **upwards** (`bottom-full mb-1` or `bottom-8`) instead of downwards, ensuring all menu actions remain fully visible and clickable.
    - **Pagination**: Default to **15 items per page**, with responsive pagination controls placed at the bottom of the table.
-   - **Search & Filter**: Every data table MUST include built-in search input and filtering options.
+   - **Full-Dataset Search & Filter Callback**: Search inputs and filter selectors above data tables MUST perform full-data server-side queries via API query parameters (`?search=...`), never purely in-memory current-page filtering. Typing in the search input must invoke the search callback and automatically reset pagination to page 1.
+   - **Parent Container Height Spanning (No Artificial Table Height)**: Data tables and their enclosing cards MUST naturally span to fill the available height of their parent container (`flex-1 flex flex-col`) rather than having artificial hardcoded heights or arbitrary minimum heights (`min-h-[...]`). Table wrappers must NOT use `overflow-hidden` constraints that clip, trap, or prevent row action dropdown menus from floating freely (`z-50`).
 10. **State Management (Zedux)**:
    - **MANDATORY**: ALL application-wide or cross-component state management MUST use **Zedux** (`@zedux/react`) atoms and ecosystems.
    - **STRICTLY PROHIBITED**: React Context API (`createContext`, `useContext`) is strictly forbidden for shared/global state and MUST NOT be used. Store all modular state in Zedux atoms (`frontend/src/atoms/`).
@@ -92,6 +96,12 @@ The application uses a flexible, multi-tier organizational role system:
    - **Zero Trust UI**: Anything hidden, disabled, or restricted on the UI MUST also be strictly validated, authorized, and prohibited on the API side. UI security is only for user experience; backend API endpoints must independently enforce role authorization using middleware (`protect`, `restrictTo`). Never rely solely on client-side role checks.
 5. **Mandatory Customer Role**:
    - Every single user account in the system MUST have the `customer` role assigned (`roles.includes('customer')`). Higher-tier roles (`super_admin`, `seller`, `admin`, `spm`, etc.) are held in addition to the base `customer` role.
+6. **Customer Portal Boundary & Dashboard Redirect**:
+   - The operations dashboard (`/dashboard`) is strictly protected and exclusively for management and operations tiers.
+   - If a user is currently operating in the `customer` role, any attempt to access `/dashboard` MUST immediately redirect them back to the retail storefront (`/`).
+   - In the dashboard view, retail-specific header elements like the Cart button are removed, and the **Role Switcher** dropdown is placed in the top header instead.
+   - Switching to `customer` portal routes immediately to `/`, and switching to a management portal routes to `/dashboard`.
+   - Backend APIs strictly enforce this parity via `X-Active-Role` validation: requests under the `customer` role are forbidden on administrative endpoints.
 
 ---
 
