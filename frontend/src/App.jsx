@@ -53,6 +53,7 @@ import UpdateProfilePage from './pages/UpdateProfilePage';
 import SupportTicketsPage from './pages/SupportTicketsPage';
 import SupportFaqsPage from './pages/SupportFaqsPage';
 import SupportVideosPage from './pages/SupportVideosPage';
+import SearchPage from './pages/SearchPage';
 import CustomPage from './pages/CustomPage';
 import UserDetailsPage from './pages/UserDetailsPage';
 import NotificationsPage from './pages/NotificationsPage';
@@ -152,6 +153,21 @@ function parseHash(hash) {
       shippingModeId: null,
       unitId: null,
       categoryId: parts[1] || null,
+    };
+  }
+  // #search/<query> storefront product search results
+  if (clean.startsWith('search')) {
+    const q = clean.startsWith('search/')
+      ? decodeURIComponent(clean.slice('search/'.length))
+      : '';
+    return {
+      tab: 'search',
+      menuId: null,
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: null,
+      searchQuery: q,
     };
   }
   if (clean.startsWith('seller/')) {
@@ -312,6 +328,7 @@ function AppContent() {
   const { theme, setTheme, toggleTheme } = useTheme();
   const { location: deliveryLocation, setLocation: setDeliveryLocation } = useDeliveryLocation();
   const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [headerSearch, setHeaderSearch] = useState('');
   const [locationAttempted, setLocationAttempted] = useState(false);
   const { toggleMobileSidebar } = useMobileSidebar();
   useNotificationSync(user?._id || user?.id);
@@ -366,7 +383,7 @@ function AppContent() {
 
     // Dashboard detail sub-pages (users, hubs, roles, shipping modes) also get
     // their own deep links so they can be shared/bookmarked and survive reload.
-    const detailPrefixes = ['home?previewHomepage=', 'home?previewHeaderMenu=', 'user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/', 'units/', 'categories/', 'catalog/', 'products/', 'product/', 'seller/', 'commission/', 'gst/', 'offer/', 'coupon/'];
+    const detailPrefixes = ['home?previewHomepage=', 'home?previewHeaderMenu=', 'user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/', 'units/', 'categories/', 'catalog/', 'search', 'products/', 'product/', 'seller/', 'commission/', 'gst/', 'offer/', 'coupon/'];
     if (typeof tab === 'string' && detailPrefixes.some((prefix) => tab.startsWith(prefix))) {
       const nextInfo = parseHash(`#${tab}`);
       setRouteInfo(nextInfo);
@@ -439,6 +456,13 @@ function AppContent() {
     };
   }, []);
 
+  // Keep header search input in sync with the search route
+  useEffect(() => {
+    if (activeTab === 'search') {
+      setHeaderSearch(routeInfo.searchQuery || '');
+    }
+  }, [activeTab, routeInfo.searchQuery]);
+
   // Reset scroll position to top whenever the route (tab / sub-page) changes,
   // so navigating between pages always starts from the top.
   useEffect(() => {
@@ -486,7 +510,7 @@ function AppContent() {
 
   // Update Page Title and Meta Tags based on active view
   useEffect(() => {
-    if (['profile', 'login', 'page', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'units', 'category-detail', 'commission', 'gst', 'my-addresses', 'update-profile', 'my-tickets', 'my-faqs', 'my-videos'].includes(activeTab)) return;
+    if (['profile', 'login', 'page', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'units', 'category-detail', 'commission', 'gst', 'my-addresses', 'update-profile', 'my-tickets', 'my-faqs', 'my-videos', 'search'].includes(activeTab)) return;
 
     const titles = {
       home: 'Home',
@@ -667,15 +691,23 @@ function AppContent() {
 
 
             {/* Search Bar on Desktop/Tablet */}
-            <div className="flex-1 max-w-md relative">
+            <form
+              className="flex-1 max-w-md relative"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const q = headerSearch.trim();
+                navigateTo(q ? `search/${encodeURIComponent(q)}` : 'search');
+              }}
+            >
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                readOnly
+                value={headerSearch}
+                onChange={(e) => setHeaderSearch(e.target.value)}
                 placeholder="Search products, brands and categories..."
                 className="w-full bg-slate-100 dark:bg-slate-800 text-sm text-slate-800 dark:text-slate-200 pl-10 pr-4 py-2 rounded-xl border border-transparent focus:border-sky-500 focus:outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500 transition-colors"
               />
-            </div>
+            </form>
 
             {/* Desktop Actions (Notifications, Role Switcher, Cart, Account Menu) */}
             <div className="flex items-center space-x-2">
@@ -833,15 +865,23 @@ function AppContent() {
         {!isDashboardRouteView && (
           <>
             <div className="px-3 pb-2">
-              <div className="relative">
+              <form
+                className="relative"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const q = headerSearch.trim();
+                  navigateTo(q ? `search/${encodeURIComponent(q)}` : 'search');
+                }}
+              >
                 <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  readOnly
+                  value={headerSearch}
+                  onChange={(e) => setHeaderSearch(e.target.value)}
                   placeholder="Search Bazardoot products, brands..."
                   className="w-full h-9 bg-slate-100 dark:bg-slate-800 text-[13px] text-slate-800 dark:text-slate-200 pl-9 pr-4 rounded-lg border border-slate-200/70 dark:border-slate-700/70 focus:outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500"
                 />
-              </div>
+              </form>
             </div>
             <button
               type="button"
@@ -982,6 +1022,12 @@ function AppContent() {
             onBack={() => navigateTo('categories')}
             onSelectCategory={(categoryId) => navigateTo(categoryId ? `catalog/${categoryId}` : 'categories')}
             onSelectSeller={(sid) => sid && navigateTo(`seller/${sid}`)}
+            onSelectProduct={(p) => navigateTo(`product/${p.slug || p._id}`)}
+          />
+        ) : activeTab === 'search' ? (
+          <SearchPage
+            query={routeInfo.searchQuery || ''}
+            deliveryLocation={deliveryLocation}
             onSelectProduct={(p) => navigateTo(`product/${p.slug || p._id}`)}
           />
         ) : activeTab === 'categories' ? (

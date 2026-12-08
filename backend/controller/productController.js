@@ -1,4 +1,4 @@
-const mongoose = require('mongoose');
+﻿const mongoose = require('mongoose');
 const Product = require('../models/Product');
 const User = require('../models/User');
 const Category = require('../models/Category');
@@ -417,6 +417,7 @@ exports.getStorefrontCategories = async (req, res) => {
 /**
  * PUBLIC STOREFRONT: GET /api/products/storefront
  * Lists approved, active products for customers.
+ * Supports search, filters, and distance-based ordering (nearest first) when lat/lng are provided.
  */
 exports.getStorefrontProducts = async (req, res) => {
   try {
@@ -425,48 +426,155 @@ exports.getStorefrontProducts = async (req, res) => {
     const search = String(req.query.search || '').trim();
     const categoryId = String(req.query.categoryId || '').trim();
     const sellerId = String(req.query.sellerId || '').trim();
+    const brand = String(req.query.brand || '').trim();
     const isQuickProduct = req.query.isQuickProduct === 'true';
+    const inStock = req.query.inStock === 'true';
+    const minPrice = Number(req.query.minPrice);
+    const maxPrice = Number(req.query.maxPrice);
+    const sort = String(req.query.sort || '').trim();
+    const lat = Number(req.query.lat ?? req.query.latitude);
+    const lng = Number(req.query.lng ?? req.query.longitude);
+    const hasLocation = Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
 
     const conditions = [{ isApproved: true, isActive: true }];
     if (categoryId && mongoose.Types.ObjectId.isValid(categoryId)) {
-      conditions.push({ $or: [{ categoryId }, { subCategoryIds: categoryId }] });
+      conditions.push({ $or: [{ categoryId: new mongoose.Types.ObjectId(categoryId) }, { subCategoryIds: new mongoose.Types.ObjectId(categoryId) }] });
     }
     if (sellerId && mongoose.Types.ObjectId.isValid(sellerId)) {
-      conditions.push({ sellerId });
+      conditions.push({ sellerId: new mongoose.Types.ObjectId(sellerId) });
     }
     if (isQuickProduct) {
       conditions.push({ isQuickProduct: true });
     }
+    if (inStock) {
+      conditions.push({ stockQuantity: { $gt: 0 } });
+    }
     if (search) {
       const regex = new RegExp(escapeRegex(search), 'i');
       conditions.push({
-        $or: [{ name: regex }, { brand: regex }, { shortDescription: regex }, { tags: regex }],
+        $or: [{ name: regex }, { brand: regex }, { shortDescription: regex }, { tags: regex }, { sku: regex }],
       });
     }
+    if (brand) {
+      conditions.push({ brand: new RegExp('^' + escapeRegex(brand) + '$', 'i') });
+    }
+    if (Number.isFinite(minPrice) && minPrice >= 0) {
+      conditions.push({ sellingPrice: { $gte: minPrice } });
+    }
+    if (Number.isFinite(maxPrice) && maxPrice >= 0) {
+      conditions.push({ sellingPrice: { ...(Number.isFinite(minPrice) && minPrice >= 0 ? { $gte: minPrice } : {}), $lte: maxPrice } });
+    }
 
-    const filter = { $and: conditions };
+    const match = { $and: conditions };
 
-    const [items, total] = await Promise.all([
-      Product.find(filter)
-        .populate('categoryId', 'name')
-        .populate('gstSlab', 'label rate')
-        .populate('unitId', 'unitName symbol')
-        .populate('offerId', 'name discountType discountValue startDate endDate isActive')
-        .populate('sellerId', 'name sellerStoreAddress.businessName sellerStoreAddress.city sellerStoreAddress.district sellerStoreAddress.state')
-        .sort({ isFeatured: -1, createdAt: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit),
-      Product.countDocuments(filter),
-    ]);
+    // Sort: default to distance when location is known (nearest first), else featured/newest.
+    let sortStage;
+    if (sort === 'price_asc') sortStage = { sellingPrice: 1, createdAt: -1 };
+    else if (sort === 'price_desc') sortStage = { sellingPrice: -1, createdAt: -1 };
+    else if (sort === 'newest') sortStage = { createdAt: -1 };
+    else if (sort === 'featured') sortStage = { isFeatured: -1, createdAt: -1 };
+    else if (hasLocation) sortStage = { distanceKm: 1, isFeatured: -1, createdAt: -1 };
+    else sortStage = { isFeatured: -1, createdAt: -1 };
+
+    const pipeline = [
+      { $match: match },
+      { $lookup: { from: 'users', localField: 'sellerId', foreignField: '_id', as: 'seller' } },
+      { $unwind: { path: '$seller', preserveNullAndEmptyArrays: true } },
+      { $lookup: { from: 'categories', localField: 'categoryId', foreignField: '_id', as: 'categoryDoc' } },
+      { $unwind: { path: '$categoryDoc', preserveNullAndEmptyArrays: true } },
+      { $lookup: { from: 'gstslabs', localField: 'gstSlab', foreignField: '_id', as: 'gstSlabDoc' } },
+      { $unwind: { path: '$gstSlabDoc', preserveNullAndEmptyArrays: true } },
+      { $lookup: { from: 'units', localField: 'unitId', foreignField: '_id', as: 'unitDoc' } },
+      { $unwind: { path: '$unitDoc', preserveNullAndEmptyArrays: true } },
+      { $lookup: { from: 'offers', localField: 'offerId', foreignField: '_id', as: 'offerDoc' } },
+      { $unwind: { path: '$offerDoc', preserveNullAndEmptyArrays: true } },
+      { $addFields: { sellerLat: '$seller.sellerStoreAddress.latitude', sellerLng: '$seller.sellerStoreAddress.longitude' } },
+    ];
+
+    if (hasLocation) {
+      pipeline.push({
+        $addFields: {
+          distanceKm: {
+            $let: {
+              vars: { lat2: '$sellerLat', lng2: '$sellerLng' },
+              in: {
+                $cond: [
+                  { $and: [{ $ne: ['$$lat2', null] }, { $ne: ['$$lng2', null] }, { $ne: ['$$lat2', ''] }, { $ne: ['$$lng2', ''] }] },
+                  {
+                    $multiply: [
+                      6371,
+                      {
+                        $acos: {
+                          $min: [1, { $max: [-1, { $add: [
+                            { $multiply: [{ $sin: { $degreesToRadians: lat } }, { $sin: { $degreesToRadians: { $toDouble: '$$lat2' } } }] },
+                            { $multiply: [{ $cos: { $degreesToRadians: lat } }, { $cos: { $degreesToRadians: { $toDouble: '$$lat2' } } }, { $cos: { $degreesToRadians: { $subtract: [{ $toDouble: '$$lng2' }, lng] } } }] },
+                          ] }] }],
+                        },
+                      },
+                    ],
+                  },
+                  null,
+                ],
+              },
+            },
+          },
+        },
+      });
+      if (sortStage.distanceKm === 1) {
+        pipeline.push({ $addFields: { _distanceSort: { $ifNull: ['$distanceKm', 999999] } } });
+        sortStage = { _distanceSort: 1, isFeatured: -1, createdAt: -1 };
+      }
+    } else {
+      pipeline.push({ $addFields: { distanceKm: null } });
+    }
+
+    pipeline.push({
+      $addFields: {
+        categoryId: { _id: '$categoryDoc._id', name: '$categoryDoc.name' },
+        gstSlab: { _id: '$gstSlabDoc._id', label: '$gstSlabDoc.label', rate: '$gstSlabDoc.rate' },
+        unitId: { _id: '$unitDoc._id', unitName: '$unitDoc.unitName', symbol: '$unitDoc.symbol' },
+        offerId: { $cond: [{ $ifNull: ['$offerDoc._id', false] }, { _id: '$offerDoc._id', name: '$offerDoc.name', discountType: '$offerDoc.discountType', discountValue: '$offerDoc.discountValue', startDate: '$offerDoc.startDate', endDate: '$offerDoc.endDate', isActive: '$offerDoc.isActive' }, null] },
+        sellerId: { _id: '$seller._id', name: '$seller.name', sellerStoreAddress: { businessName: '$seller.sellerStoreAddress.businessName', city: '$seller.sellerStoreAddress.city', district: '$seller.sellerStoreAddress.district', state: '$seller.sellerStoreAddress.state' } },
+      },
+    });
+
+    pipeline.push({ $project: { seller: 0, categoryDoc: 0, gstSlabDoc: 0, unitDoc: 0, offerDoc: 0, sellerLat: 0, sellerLng: 0, _distanceSort: 0 } });
+    pipeline.push({ $sort: sortStage });
+
+    const facetPipeline = [
+      ...pipeline,
+      {
+        $facet: {
+          items: [{ $skip: (page - 1) * limit }, { $limit: limit }],
+          totalCount: [{ $count: 'count' }],
+          brands: [
+            { $match: { brand: { $nin: [null, ''] } } },
+            { $group: { _id: '$brand' } },
+            { $sort: { _id: 1 } },
+            { $limit: 50 },
+          ],
+          priceRange: [
+            { $group: { _id: null, minPrice: { $min: '$sellingPrice' }, maxPrice: { $max: '$sellingPrice' } } },
+          ],
+        },
+      },
+    ];
+
+    const [result] = await Product.aggregate(facetPipeline);
+    const items = result?.items || [];
+    const total = result?.totalCount?.[0]?.count || 0;
+    const brands = (result?.brands || []).map((b) => b._id).filter(Boolean);
+    const priceRange = result?.priceRange?.[0] || { minPrice: 0, maxPrice: 0 };
 
     return res.status(200).json({
       status: 'success',
       data: items,
-      pagination: {
-        total,
-        page,
-        limit,
-        totalPages: Math.max(1, Math.ceil(total / limit)),
+      pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
+      filters: {
+        brands,
+        priceRange: { min: priceRange.minPrice || 0, max: priceRange.maxPrice || 0 },
+        applied: { search, categoryId, brand, minPrice: Number.isFinite(minPrice) ? minPrice : null, maxPrice: Number.isFinite(maxPrice) ? maxPrice : null, isQuickProduct, inStock, sort: sort || (hasLocation ? 'distance' : 'featured') },
+        locationApplied: hasLocation,
       },
     });
   } catch (error) {
