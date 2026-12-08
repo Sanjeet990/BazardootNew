@@ -4,7 +4,6 @@ import {
   Grid, 
   ShoppingBag, 
   User, 
-  Bell, 
   Search, 
   CheckCircle2, 
   AlertCircle, 
@@ -16,19 +15,26 @@ import {
   ChevronRight,
   LogIn,
   KeyRound,
-  LayoutDashboard
+  LayoutDashboard,
+  Menu,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { useTheme } from './atoms/themeAtom';
 import { useAuth } from './atoms/authAtom';
+import { useMobileSidebar } from './atoms/dashboardUiAtom';
+import { useNotificationSync } from './atoms/notificationAtom';
 import ThemeToggleFAB from './components/ThemeToggleFAB';
 import GoogleTranslateProvider from './components/GoogleTranslateProvider';
 import RoleSwitcherDropdown from './components/RoleSwitcherDropdown';
+import NotificationBell from './components/NotificationBell';
 import { ROLE_CONFIG } from './components/RoleSelectorModal';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import ContactUsPage from './pages/ContactUsPage';
 import AboutUsPage from './pages/AboutUsPage';
 import UserDetailsPage from './pages/UserDetailsPage';
+import NotificationsPage from './pages/NotificationsPage';
 import BannedScreen from './components/BannedScreen';
 import { setPageMeta } from './utils/seo';
 import { ToastContainer, toast } from 'react-toastify';
@@ -39,12 +45,24 @@ function AppContent() {
     const hash = window.location.hash.replace('#', '').trim();
     if (hash.startsWith('user-details/')) {
       const parts = hash.split('/');
-      return { tab: 'user-details', userId: parts[1] || '' };
+      return { tab: 'user-details', userId: parts[1] || '', roleId: null, hubId: null };
     }
-    if (['home', 'categories', 'cart', 'profile', 'login', 'dashboard', 'contact', 'about', 'banned'].includes(hash)) {
-      return { tab: hash, userId: null };
+    if (hash.startsWith('regional-hub/')) {
+      const parts = hash.split('/');
+      return { tab: 'regional-hub', userId: null, roleId: null, hubId: parts[1] || '' };
     }
-    return { tab: 'home', userId: null };
+    if (hash.startsWith('role-faqs/')) {
+      const parts = hash.split('/');
+      return { tab: 'role-faqs', userId: null, roleId: parts[1] || '', hubId: null };
+    }
+    if (hash.startsWith('role-videos/')) {
+      const parts = hash.split('/');
+      return { tab: 'role-videos', userId: null, roleId: parts[1] || '', hubId: null };
+    }
+    if (['home', 'categories', 'cart', 'profile', 'login', 'dashboard', 'notifications', 'contact', 'about', 'banned'].includes(hash)) {
+      return { tab: hash, userId: null, roleId: null, hubId: null };
+    }
+    return { tab: 'home', userId: null, roleId: null, hubId: null };
   };
 
   const [routeInfo, setRouteInfo] = useState(getRouteInfo);
@@ -53,7 +71,10 @@ function AppContent() {
 
   const [apiStatus, setApiStatus] = useState({ loading: true, online: false, data: null });
   const { user, activeRole, switchRole, isBanned, bannedMessage, clearBanned, logout } = useAuth();
-  const { theme } = useTheme();
+  const { theme, setTheme, toggleTheme } = useTheme();
+  const { toggleMobileSidebar } = useMobileSidebar();
+  useNotificationSync(user?._id || user?.id);
+  const isDashboardRouteView = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos'].includes(activeTab);
 
   // Navigation with browser history sync
   const navigateTo = (tab, replace = false, customUserId = null) => {
@@ -117,13 +138,15 @@ function AppContent() {
       }
     }
 
-    // If not logged in and attempting to access dashboard or user details, redirect to login
-    if (!user && (activeTab === 'dashboard' || activeTab === 'user-details')) {
+    const isDashboardRoute = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos'].includes(activeTab);
+
+    // If not logged in and attempting to access dashboard or governance pages, redirect to login
+    if (!user && isDashboardRoute) {
       navigateTo('login', true);
     }
 
-    // STRICT RBAC GUARD: Customer role cannot access the management dashboard or user details!
-    if (user && (activeTab === 'dashboard' || activeTab === 'user-details') && activeRole === 'customer') {
+    // STRICT RBAC GUARD: Customer role cannot access the management dashboard or governance pages!
+    if (user && isDashboardRoute && activeRole === 'customer') {
       navigateTo('home', true);
       toast.warning('Access restricted: Customer portal cannot access the management operations.');
     }
@@ -138,7 +161,7 @@ function AppContent() {
 
   // Update Page Title and Meta Tags based on active view
   useEffect(() => {
-    if (activeTab === 'profile' || activeTab === 'login' || activeTab === 'user-details') return;
+    if (['profile', 'login', 'user-details', 'regional-hub', 'role-faqs', 'role-videos'].includes(activeTab)) return;
 
     const titles = {
       home: 'Home',
@@ -247,19 +270,48 @@ function AppContent() {
               />
             </div>
 
-            {/* Desktop Actions (Notifications, Role Switcher in Dashboard, Cart, Profile) */}
+            {/* Desktop Actions (Theme Switcher, Notifications, Role Switcher in Dashboard, Cart, Profile) */}
             <div className="flex items-center space-x-2">
-              <button 
-                type="button" 
-                aria-label="Notifications"
-                className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              <div
+                className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80"
+                role="group"
+                aria-label="Color theme switcher"
               >
-                <Bell className="w-5 h-5" />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setTheme('light')}
+                  aria-label="Light mode"
+                  title="Light mode"
+                  className={`inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    theme === 'light'
+                      ? 'bg-white text-amber-600 shadow-sm'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Sun className="w-3.5 h-3.5" />
+                  <span className="hidden lg:inline">Light</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTheme('dark')}
+                  aria-label="Dark mode"
+                  title="Dark mode"
+                  className={`inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    theme === 'dark'
+                      ? 'bg-slate-900 text-sky-400 shadow-sm'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Moon className="w-3.5 h-3.5" />
+                  <span className="hidden lg:inline">Dark</span>
+                </button>
+              </div>
+
+              <NotificationBell onNavigate={navigateTo} />
 
               {/* In Dashboard / User Details: Cart is REMOVED, Role Switcher is shown! */}
               {/* In Store: Cart is shown, and Role Switcher is shown if user has multiple roles */}
-              {activeTab === 'dashboard' || activeTab === 'user-details' ? (
+              {['dashboard', 'user-details', 'role-faqs', 'role-videos'].includes(activeTab) ? (
                 <RoleSwitcherDropdown
                   user={user}
                   activeRole={activeRole}
@@ -316,28 +368,50 @@ function AppContent() {
       {/* ======================================================== */}
       {/* 2. MOBILE APP HEADER (Visible only on mobile < md)       */}
       {/* ======================================================== */}
-      <header className="md:hidden sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 pt-3 pb-3 safe-top transition-colors">
-        <div className="flex items-center justify-between mb-2">
-          <div 
-            onClick={() => navigateTo('home')}
-            className="flex items-center space-x-2 cursor-pointer"
-          >
-            <img src="/bazardootlogo.svg" alt="Bazardoot" className="h-7 w-auto object-contain" />
+      <header className="md:hidden sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 pt-2.5 pb-2.5 safe-top transition-colors">
+        <div className={`flex items-center justify-between gap-2 ${isDashboardRouteView ? '' : 'mb-2'}`}>
+          <div className="flex items-center space-x-2 min-w-0">
+            {isDashboardRouteView && (
+              <button
+                type="button"
+                onClick={toggleMobileSidebar}
+                aria-label="Open Dashboard Menu"
+                className="w-10 h-10 -ml-1 rounded-xl flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all shrink-0"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+            )}
+            <div
+              onClick={() => navigateTo('home')}
+              className="flex items-center space-x-2 cursor-pointer shrink-0"
+            >
+              <img src="/bazardootlogo.svg" alt="Bazardoot" className="h-7 w-auto object-contain" />
+            </div>
           </div>
 
-          <div className="flex items-center space-x-1">
-            <button 
-              type="button" 
-              aria-label="Notifications"
-              className="w-9 h-9 rounded-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all"
+          <div className="flex items-center space-x-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+              className="w-9 h-9 rounded-full flex items-center justify-center text-slate-600 dark:text-amber-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all"
             >
-              <Bell className="w-5 h-5" />
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
+            <NotificationBell onNavigate={navigateTo} compact />
+            {isDashboardRouteView && (
+              <RoleSwitcherDropdown
+                user={user}
+                activeRole={activeRole}
+                onSwitchRole={handleHeaderRoleSwitch}
+              />
+            )}
             {user && (
               <button
                 onClick={() => navigateTo('profile')}
                 type="button"
-                className="w-8 h-8 rounded-xl bg-sky-600 text-white flex items-center justify-center text-xs font-bold"
+                className="w-8 h-8 rounded-xl bg-sky-600 text-white flex items-center justify-center text-xs font-bold shrink-0"
               >
                 {user.name?.charAt(0).toUpperCase()}
               </button>
@@ -345,16 +419,18 @@ function AppContent() {
           </div>
         </div>
 
-        {/* Mobile Search Input */}
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            readOnly
-            placeholder="Search products, brands and categories..."
-            className="w-full bg-slate-100 dark:bg-slate-800 text-sm text-slate-700 dark:text-slate-200 pl-9 pr-4 py-2 rounded-xl border border-transparent focus:outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500"
-          />
-        </div>
+        {/* Mobile Search Input (Retail Storefront only) */}
+        {!isDashboardRouteView && (
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              readOnly
+              placeholder="Search products, brands and categories..."
+              className="w-full bg-slate-100 dark:bg-slate-800 text-sm text-slate-700 dark:text-slate-200 pl-9 pr-4 py-2 rounded-xl border border-transparent focus:outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500"
+            />
+          </div>
+        )}
       </header>
 
       {/* ======================================================== */}
@@ -377,11 +453,21 @@ function AppContent() {
               toast.info('You have been signed out.');
             }}
           />
-        ) : activeTab === 'dashboard' || activeTab === 'user-details' ? (
+        ) : ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos'].includes(activeTab) ? (
           <DashboardPage
             onNavigate={navigateTo}
             viewingUserId={activeTab === 'user-details' ? targetUserId : null}
+            viewingHubId={activeTab === 'regional-hub' ? routeInfo.hubId : null}
+            viewingRoleContent={
+              activeTab === 'role-faqs'
+                ? { mode: 'faqs', roleId: routeInfo.roleId }
+                : activeTab === 'role-videos'
+                ? { mode: 'videos', roleId: routeInfo.roleId }
+                : null
+            }
           />
+        ) : activeTab === 'notifications' ? (
+          <NotificationsPage onNavigate={navigateTo} />
         ) : activeTab === 'contact' ? (
           <ContactUsPage onBackToHome={() => navigateTo('home')} />
         ) : activeTab === 'about' ? (
@@ -561,19 +647,21 @@ function AppContent() {
       {/* ======================================================== */}
       {/* 5. NATIVE MOBILE BOTTOM NAVIGATION BAR (< md only)       */}
       {/* ======================================================== */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-4 py-2 z-40 safe-bottom transition-colors">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-3 py-1.5 z-30 safe-bottom transition-colors">
         <div className="flex items-center justify-around">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = activeTab === item.id;
+            const isActive =
+              activeTab === item.id ||
+              (item.id === 'dashboard' && isDashboardRouteView);
             return (
               <button
                 key={item.id}
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => navigateTo(item.id)}
                 type="button"
-                className={`flex flex-col items-center justify-center py-1 px-3 relative transition-all duration-150 ${
-                  isActive 
-                    ? 'text-sky-600 dark:text-sky-400 scale-105' 
+                className={`min-h-[44px] flex flex-col items-center justify-center py-1 px-3 relative transition-all duration-150 ${
+                  isActive
+                    ? 'text-sky-600 dark:text-sky-400'
                     : 'text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'
                 }`}
               >

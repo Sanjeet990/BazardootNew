@@ -644,17 +644,17 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
       {/* ======================================================== */}
       {/* 2. HERO PROFILE BANNER                                   */}
       {/* ======================================================== */}
-      <div className="rounded-3xl p-6 sm:p-8 bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 text-white shadow-xl relative overflow-hidden border border-slate-800">
+      <div className="rounded-3xl p-6 sm:p-8 bg-gradient-to-br from-white via-sky-50/70 to-indigo-50 dark:from-slate-900 dark:via-slate-800 dark:to-indigo-950 text-slate-900 dark:text-white shadow-sm dark:shadow-xl relative overflow-hidden border border-slate-200 dark:border-slate-800 transition-colors">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           
           {/* Avatar & Key Info */}
           <div className="flex items-start sm:items-center space-x-4 sm:space-x-5">
             <div className="relative shrink-0">
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-tr from-sky-500 to-indigo-500 text-white flex items-center justify-center font-black text-2xl sm:text-3xl shadow-lg border-2 border-white/20">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-tr from-sky-500 to-indigo-500 text-white flex items-center justify-center font-black text-2xl sm:text-3xl shadow-lg border-2 border-white dark:border-white/20">
                 {userData.name?.charAt(0).toUpperCase() || 'U'}
               </div>
               {userData.isActive && (
-                <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 border-2 border-slate-900 flex items-center justify-center">
+                <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-900 flex items-center justify-center">
                   <Check className="w-3 h-3 text-white stroke-[3]" />
                 </div>
               )}
@@ -662,11 +662,11 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
 
             <div className="space-y-1.5 min-w-0">
               <div className="flex items-center space-x-3">
-                <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight truncate">
+                <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight truncate">
                   {userData.name}
                 </h2>
                 {userData.isVerified?.email && (
-                  <span className="inline-flex items-center space-x-1 text-[11px] font-semibold text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-800/80">
+                  <span className="inline-flex items-center space-x-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800/80">
                     <CheckCircle2 className="w-3 h-3" />
                     <span>Verified</span>
                   </span>
@@ -674,26 +674,26 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
               </div>
 
               {/* Contact Chips */}
-              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
-                <span className="flex items-center space-x-1.5 bg-white/10 px-2.5 py-1 rounded-lg backdrop-blur-sm">
-                  <Mail className="w-3.5 h-3.5 text-sky-400" />
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-700 dark:text-slate-300">
+                <span className="flex items-center space-x-1.5 bg-white/80 dark:bg-white/10 border border-slate-200/80 dark:border-transparent px-2.5 py-1 rounded-lg backdrop-blur-sm">
+                  <Mail className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
                   <span>{userData.email}</span>
                 </span>
-                <span className="flex items-center space-x-1.5 bg-white/10 px-2.5 py-1 rounded-lg backdrop-blur-sm">
-                  <Phone className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="flex items-center space-x-1.5 bg-white/80 dark:bg-white/10 border border-slate-200/80 dark:border-transparent px-2.5 py-1 rounded-lg backdrop-blur-sm">
+                  <Phone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                   <span>{userData.mobile}</span>
                 </span>
               </div>
 
               {/* ID & Copy Button */}
               <div className="flex items-center space-x-2 pt-1">
-                <span className="text-[11px] text-slate-400 font-mono">ID: {userData._id}</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">ID: {userData._id}</span>
                 <button
                   onClick={handleCopyId}
-                  className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                  className="p-1 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors"
                   title="Copy User ID"
                 >
-                  {copiedId ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedId ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </div>
             </div>
@@ -701,13 +701,13 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
 
           {/* Quick Metrics Pills */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 shrink-0">
-            <div className="bg-white/10 rounded-2xl p-3 backdrop-blur-sm border border-white/10 text-center">
-              <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Total Roles</span>
-              <p className="text-lg font-black text-white mt-0.5">{userRolesList.length}</p>
+            <div className="bg-white/80 dark:bg-white/10 rounded-2xl p-3 backdrop-blur-sm border border-slate-200/80 dark:border-white/10 text-center">
+              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider">Total Roles</span>
+              <p className="text-lg font-black text-slate-900 dark:text-white mt-0.5">{userRolesList.length}</p>
             </div>
-            <div className="bg-white/10 rounded-2xl p-3 backdrop-blur-sm border border-white/10 text-center">
-              <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Jurisdiction</span>
-              <p className="text-lg font-black text-white mt-0.5">
+            <div className="bg-white/80 dark:bg-white/10 rounded-2xl p-3 backdrop-blur-sm border border-slate-200/80 dark:border-white/10 text-center">
+              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider">Jurisdiction</span>
+              <p className="text-lg font-black text-slate-900 dark:text-white mt-0.5">
                 {isSPM
                   ? `${userData.assignedStates?.length || 0} State(s)`
                   : isDPM
@@ -725,9 +725,9 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
                   : 'Global / Store'}
               </p>
             </div>
-            <div className="bg-white/10 rounded-2xl p-3 backdrop-blur-sm border border-white/10 text-center col-span-2 sm:col-span-1">
-              <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Registered</span>
-              <p className="text-xs font-bold text-slate-200 mt-1">
+            <div className="bg-white/80 dark:bg-white/10 rounded-2xl p-3 backdrop-blur-sm border border-slate-200/80 dark:border-white/10 text-center col-span-2 sm:col-span-1">
+              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider">Registered</span>
+              <p className="text-xs font-bold text-slate-700 dark:text-slate-200 mt-1">
                 {userData.createdAt ? new Date(userData.createdAt).toLocaleDateString() : '—'}
               </p>
             </div>

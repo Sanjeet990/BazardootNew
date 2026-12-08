@@ -815,7 +815,7 @@ export function ManageFranchiseAreaModal({ isOpen, user, onClose, onSuccess }) {
 /**
  * Read-only Google Map Preview of a saved Franchise Geofence Polygon
  */
-export function FranchiseGeofencePreviewMap({ franchiseServiceArea }) {
+export function FranchiseGeofencePreviewMap({ franchiseServiceArea, heightClass = 'h-56' }) {
   const { theme } = useTheme();
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -892,7 +892,7 @@ export function FranchiseGeofencePreviewMap({ franchiseServiceArea }) {
   if (!ring || ring.length < 4) return null;
 
   return (
-    <div className="relative w-full h-56 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950">
+    <div className={`relative w-full ${heightClass} rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950`}>
       {loading && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-100/80 dark:bg-slate-950/80">
           <Loader2 className="w-5 h-5 animate-spin text-sky-600" />

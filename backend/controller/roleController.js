@@ -25,7 +25,11 @@ async function getRoles(req, res) {
     const limitNum = Math.max(1, parseInt(limit, 10) || 15);
     const skip = (pageNum - 1) * limitNum;
 
-    const roles = await Role.find(query).sort({ level: -1 }).skip(skip).limit(limitNum);
+    const roles = await Role.find(query)
+      .select('-faqs -videos')
+      .sort({ level: -1 })
+      .skip(skip)
+      .limit(limitNum);
 
     // Aggregate user counts for each role
     const roleCounts = await User.aggregate([

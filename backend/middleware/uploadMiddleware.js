@@ -5,6 +5,8 @@ const mongoose = require('mongoose');
 
 const UPLOADS_ROOT = path.resolve(__dirname, '../uploads');
 const USER_DOCS_ROOT = path.join(UPLOADS_ROOT, 'user-documents');
+const ROLE_VIDEOS_ROOT = path.join(UPLOADS_ROOT, 'role-videos');
+const TICKET_PHOTOS_ROOT = path.join(UPLOADS_ROOT, 'ticket-photos');
 
 const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
@@ -79,8 +81,155 @@ function uploadUserDocumentMiddleware(req, res, next) {
   });
 }
 
+const ALLOWED_VIDEO_MIME_TYPES = new Set([
+  'video/mp4',
+  'video/webm',
+  'video/ogg',
+  'video/quicktime',
+  'video/x-matroska',
+]);
+
+const videoStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const roleId = String(req.params.id || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(roleId)) {
+      return cb(new Error('Invalid role ID for video upload'));
+    }
+
+    const roleDir = path.join(ROLE_VIDEOS_ROOT, roleId);
+    try {
+      fs.mkdirSync(roleDir, { recursive: true });
+      cb(null, roleDir);
+    } catch (err) {
+      cb(err);
+    }
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase() || '.mp4';
+    const safeExt = /^[.a-z0-9]+$/.test(ext) ? ext : '.mp4';
+    cb(null, `role-video-${Date.now()}-${Math.round(Math.random() * 1e6)}${safeExt}`);
+  },
+});
+
+const videoFileFilter = (req, file, cb) => {
+  if (!ALLOWED_VIDEO_MIME_TYPES.has(file.mimetype)) {
+    return cb(
+      new Error('Unsupported video format. Only MP4, WEBM, OGG, MOV, and MKV files are allowed.')
+    );
+  }
+  cb(null, true);
+};
+
+const videoUploader = multer({
+  storage: videoStorage,
+  fileFilter: videoFileFilter,
+  limits: {
+    fileSize: 100 * 1024 * 1024, // 100 MB
+  },
+});
+
+/**
+ * Express middleware wrapper for optional single-video upload (supports YouTube OR direct upload)
+ */
+function uploadRoleVideoMiddleware(req, res, next) {
+  const singleUpload = videoUploader.single('video');
+  singleUpload(req, res, (err) => {
+    if (err) {
+      if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(400).json({
+          status: 'fail',
+          message: 'Video file size exceeds the 100 MB limit.',
+        });
+      }
+      return res.status(400).json({
+        status: 'fail',
+        message: err.message || 'Video upload validation failed',
+      });
+    }
+    next();
+  });
+}
+
+const ALLOWED_TICKET_PHOTO_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
+
+const ticketPhotoStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const userId = req.user?._id ? String(req.user._id) : 'anonymous';
+    const targetDir = path.join(TICKET_PHOTOS_ROOT, userId);
+    try {
+      fs.mkdirSync(targetDir, { recursive: true });
+      cb(null, targetDir);
+    } catch (err) {
+      cb(err);
+    }
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase() || '.jpg';
+    const safeExt = /^[.a-z0-9]+$/.test(ext) ? ext : '.jpg';
+    cb(null, `ticket-photo-${Date.now()}-${Math.round(Math.random() * 1e6)}${safeExt}`);
+  },
+});
+
+const ticketPhotoFilter = (req, file, cb) => {
+  if (!ALLOWED_TICKET_PHOTO_MIME_TYPES.has(file.mimetype)) {
+    return cb(
+      new Error('Unsupported image format. Only JPG, PNG, WEBP, and GIF photos are allowed.')
+    );
+  }
+  cb(null, true);
+};
+
+const ticketPhotoUploader = multer({
+  storage: ticketPhotoStorage,
+  fileFilter: ticketPhotoFilter,
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10 MB per photo
+    files: 5,
+  },
+});
+
+/**
+ * Express middleware wrapper for up to 5 ticket/comment photo uploads
+ */
+function uploadTicketPhotosMiddleware(req, res, next) {
+  const multiUpload = ticketPhotoUploader.array('photos', 5);
+  multiUpload(req, res, (err) => {
+    if (err) {
+      if (err instanceof multer.MulterError) {
+        if (err.code === 'LIMIT_FILE_SIZE') {
+          return res.status(400).json({
+            status: 'fail',
+            message: 'Each photo must be 10 MB or smaller.',
+          });
+        }
+        if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
+          return res.status(400).json({
+            status: 'fail',
+            message: 'You can attach up to 5 photos at a time.',
+          });
+        }
+      }
+      return res.status(400).json({
+        status: 'fail',
+        message: err.message || 'Photo upload validation failed',
+      });
+    }
+    next();
+  });
+}
+
 module.exports = {
   UPLOADS_ROOT,
   USER_DOCS_ROOT,
+  ROLE_VIDEOS_ROOT,
+  TICKET_PHOTOS_ROOT,
   uploadUserDocumentMiddleware,
+  uploadRoleVideoMiddleware,
+  uploadTicketPhotosMiddleware,
 };

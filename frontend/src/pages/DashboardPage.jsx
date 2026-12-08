@@ -42,9 +42,17 @@ import {
   Files,
   MapPin,
   Compass,
-  PenTool
+  PenTool,
+  HelpCircle,
+  Video,
+  Ticket,
+  UserCog,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { useAuth } from '../atoms/authAtom';
+import { useTheme } from '../atoms/themeAtom';
+import { useMobileSidebar, useDashboardTarget } from '../atoms/dashboardUiAtom';
 import { ROLE_CONFIG } from '../components/RoleSelectorModal';
 import ConfirmDeleteModal from '../components/ConfirmDeleteModal';
 import ConfirmBanModal from '../components/ConfirmBanModal';
@@ -56,6 +64,13 @@ import { ManageFranchiseAreaModal } from '../components/FranchiseGeofenceModal';
 import ContactDetailsForm from '../components/ContactDetailsForm';
 import AboutUsEditor from '../components/AboutUsEditor';
 import UserDetailsPage from './UserDetailsPage';
+import RegionalHubDetailsPage from './RegionalHubDetailsPage';
+import RoleFaqsPage from './RoleFaqsPage';
+import RoleVideosPage from './RoleVideosPage';
+import SupportFaqsPage from './SupportFaqsPage';
+import SupportVideosPage from './SupportVideosPage';
+import SupportTicketsPage from './SupportTicketsPage';
+import ManageTicketsPage from './ManageTicketsPage';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 
@@ -160,20 +175,85 @@ const MENU_SCHEMA = [
       },
     ],
   },
+  {
+    category: 'Support',
+    id: 'support',
+    roles: ['*'],
+    items: [
+      {
+        id: 'support_faqs',
+        label: 'FAQs',
+        icon: HelpCircle,
+        roles: ['*'],
+        breadcrumb: ['Dashboard', 'Support', 'FAQs'],
+      },
+      {
+        id: 'support_videos',
+        label: 'Videos',
+        icon: Video,
+        roles: ['*'],
+        breadcrumb: ['Dashboard', 'Support', 'Videos'],
+      },
+      {
+        id: 'support_tickets',
+        label: 'Tickets',
+        icon: Ticket,
+        roles: ['*'],
+        breadcrumb: ['Dashboard', 'Support', 'Tickets'],
+      },
+      {
+        id: 'manage_tickets',
+        label: 'Manage Tickets',
+        icon: UserCog,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Support', 'Manage Tickets'],
+      },
+    ],
+  },
 ];
 
-export default function DashboardPage({ onNavigate, viewingUserId = null }) {
+export default function DashboardPage({
+  onNavigate,
+  viewingUserId = null,
+  viewingHubId = null,
+  viewingRoleContent = null,
+}) {
   const { user, activeRole, switchRole, logout } = useAuth();
+  const { theme, setTheme } = useTheme();
 
   // Selected User ID when viewing user details within dashboard
   const [selectedUserId, setSelectedUserId] = useState(viewingUserId);
+  // Selected Regional Hub ID when viewing franchise hub map & details
+  const [selectedHubId, setSelectedHubId] = useState(viewingHubId);
+  // Selected Role FAQs / Videos sub-page
+  const [selectedRoleContent, setSelectedRoleContent] = useState(viewingRoleContent);
 
   useEffect(() => {
     setSelectedUserId(viewingUserId);
     if (viewingUserId) {
+      setSelectedHubId(null);
+      setSelectedRoleContent(null);
       setActiveMenuId('users');
     }
   }, [viewingUserId]);
+
+  useEffect(() => {
+    setSelectedHubId(viewingHubId);
+    if (viewingHubId) {
+      setSelectedUserId(null);
+      setSelectedRoleContent(null);
+      setActiveMenuId('hubs');
+    }
+  }, [viewingHubId]);
+
+  useEffect(() => {
+    setSelectedRoleContent(viewingRoleContent);
+    if (viewingRoleContent?.roleId) {
+      setSelectedUserId(null);
+      setSelectedHubId(null);
+      setActiveMenuId('roles');
+    }
+  }, [viewingRoleContent]);
 
   // STRICT RBAC & ROUTE GUARD:
   // If user is operating under the customer role, they cannot access the operations dashboard.
@@ -189,9 +269,36 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
   }
   
   // Navigation & UI state
-  const [activeMenuId, setActiveMenuId] = useState(viewingUserId ? 'users' : 'overview');
+  const { dashboardTarget, clearMenuTarget } = useDashboardTarget();
+  const [activeMenuId, setActiveMenuId] = useState(() => {
+    if (viewingUserId) return 'users';
+    if (viewingHubId) return 'hubs';
+    if (viewingRoleContent) return 'roles';
+    if (dashboardTarget?.menuId) {
+      const canManageTickets = activeRole === 'super_admin' || activeRole === 'admin';
+      if (dashboardTarget.menuId === 'manage_tickets' && !canManageTickets) {
+        return 'support_tickets';
+      }
+      return dashboardTarget.menuId;
+    }
+    return 'overview';
+  });
   const [menuFilter, setMenuFilter] = useState('');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { mobileSidebarOpen: mobileMenuOpen, setMobileSidebarOpen: setMobileMenuOpen } = useMobileSidebar();
+
+  useEffect(() => {
+    if (!dashboardTarget?.menuId || !dashboardTarget?.nonce) return;
+    setSelectedUserId(null);
+    setSelectedHubId(null);
+    setSelectedRoleContent(null);
+    const canManageTickets = activeRole === 'super_admin' || activeRole === 'admin';
+    if (dashboardTarget.menuId === 'manage_tickets' && !canManageTickets) {
+      setActiveMenuId('support_tickets');
+    } else {
+      setActiveMenuId(dashboardTarget.menuId);
+    }
+    clearMenuTarget();
+  }, [dashboardTarget?.nonce, dashboardTarget?.menuId, activeRole, clearMenuTarget]);
 
   // Common pagination constant (15 items per page)
   const ITEMS_PER_PAGE = 15;
@@ -249,12 +356,28 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
         breadcrumb: ['Dashboard', 'User Management', 'Users', 'User Details'],
       };
     }
+    if (selectedHubId) {
+      return {
+        id: 'hubs',
+        label: 'Regional Hub & Service Area',
+        breadcrumb: ['Dashboard', 'Governance & Regional', 'Regional Hubs', 'Hub Details'],
+      };
+    }
+    if (selectedRoleContent?.roleId) {
+      const isFaqs = selectedRoleContent.mode === 'faqs';
+      const roleSuffix = selectedRoleContent.roleLabel ? `for ${selectedRoleContent.roleLabel}` : 'for User Role';
+      return {
+        id: 'roles',
+        label: isFaqs ? `Manage FAQs ${roleSuffix}` : `Manage Videos ${roleSuffix}`,
+        breadcrumb: ['Dashboard', 'User Management', 'User Roles', isFaqs ? 'FAQs' : 'Videos'],
+      };
+    }
     for (const cat of MENU_SCHEMA) {
       const match = cat.items.find((i) => i.id === activeMenuId);
       if (match) return match;
     }
     return MENU_SCHEMA[0].items[0];
-  }, [selectedUserId, activeMenuId]);
+  }, [selectedUserId, selectedRoleContent, activeMenuId]);
 
   // -------------------------------------------------------------
   // USERS SUB-VIEW STATE & ACTIONS
@@ -468,17 +591,89 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
     }
   };
 
+  // -------------------------------------------------------------
+  // REGIONAL HUBS SUB-VIEW STATE & ACTIONS (Franchise Geofences)
+  // -------------------------------------------------------------
+  const [hubsList, setHubsList] = useState([]);
+  const [hubsTotal, setHubsTotal] = useState(0);
+  const [hubsPage, setHubsPage] = useState(1);
+  const [hubsSearch, setHubsSearch] = useState('');
+  const [hubsStatusFilter, setHubsStatusFilter] = useState('all');
+  const [hubsLoading, setHubsLoading] = useState(false);
+  const [hubActionMenuId, setHubActionMenuId] = useState(null);
+
+  const fetchHubs = useCallback(async () => {
+    setHubsLoading(true);
+    try {
+      const res = await apiClient.get('/api/hubs', {
+        params: {
+          page: hubsPage,
+          limit: ITEMS_PER_PAGE,
+          search: hubsSearch,
+          status: hubsStatusFilter,
+        },
+      });
+      const data = res.data?.data;
+      setHubsList(data?.hubs || []);
+      setHubsTotal(data?.total || 0);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to fetch regional hubs');
+    } finally {
+      setHubsLoading(false);
+    }
+  }, [hubsPage, hubsSearch, hubsStatusFilter]);
+
+  useEffect(() => {
+    if (activeMenuId === 'hubs' && !selectedHubId) {
+      fetchHubs();
+    }
+  }, [activeMenuId, selectedHubId, fetchHubs]);
+
+  const handleViewHub = (hub) => {
+    setSelectedUserId(null);
+    setSelectedRoleContent(null);
+    setSelectedHubId(hub._id);
+    window.history.pushState({ hubId: hub._id }, '', `#regional-hub/${hub._id}`);
+  };
+
   return (
-    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl overflow-hidden transition-colors flex flex-col md:flex-row min-h-[750px]">
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl md:rounded-3xl shadow-xl overflow-hidden transition-colors flex flex-col md:flex-row min-h-0 md:min-h-[750px]">
       
+      {/* Mobile Slide-Over Hamburger Drawer Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          onClick={() => setMobileMenuOpen(false)}
+          className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-sm md:hidden animate-in fade-in duration-150"
+          aria-hidden="true"
+        />
+      )}
+
       {/* ======================================================== */}
-      {/* LEFT PANE: RBAC MENU WITH SEARCH / FILTER                */}
+      {/* LEFT PANE: RBAC MENU (Slide-over Drawer on Mobile, Docked on Desktop) */}
       {/* ======================================================== */}
       <aside
-        className={`w-full md:w-64 lg:w-72 bg-slate-50/70 dark:bg-slate-950/60 border-r border-slate-200 dark:border-slate-800 p-4 flex flex-col shrink-0 transition-colors ${
-          mobileMenuOpen ? 'block' : 'hidden md:flex'
+        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-white dark:bg-slate-950 md:bg-slate-50/70 md:dark:bg-slate-950/60 border-r border-slate-200 dark:border-slate-800 p-4 flex flex-col shrink-0 shadow-2xl md:shadow-none transform transition-transform duration-200 ease-out md:static md:translate-x-0 md:z-auto md:w-64 lg:w-72 ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         }`}
       >
+        {/* Mobile Drawer Header */}
+        <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-200 dark:border-slate-800 md:hidden">
+          <div className="flex items-center space-x-2">
+            <img src="/bazardootlogo.svg" alt="Bazardoot" className="h-6 w-auto object-contain" />
+            <span className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Menu
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Close Menu"
+            className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
         {/* Top: Menu Item Filter Input */}
         <div className="pb-3 border-b border-slate-200 dark:border-slate-800/80 mb-3">
           <div className="relative">
@@ -522,9 +717,16 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
                         key={item.id}
                         onClick={() => {
                           setSelectedUserId(null);
+                          setSelectedHubId(null);
+                          setSelectedRoleContent(null);
                           setActiveMenuId(item.id);
                           setMobileMenuOpen(false);
-                          if (window.location.hash.startsWith('#user-details/')) {
+                          if (
+                            window.location.hash.startsWith('#user-details/') ||
+                            window.location.hash.startsWith('#regional-hub/') ||
+                            window.location.hash.startsWith('#role-faqs/') ||
+                            window.location.hash.startsWith('#role-videos/')
+                          ) {
                             window.history.pushState(null, '', '#dashboard');
                           }
                         }}
@@ -550,8 +752,41 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
           )}
         </nav>
 
-        {/* User quick status footer */}
-        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 mt-auto flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+        {/* Sidebar Theme Switcher */}
+        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 mt-auto space-y-3">
+          <div
+            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800 border border-slate-200 dark:border-slate-700/80"
+            role="group"
+            aria-label="Theme mode"
+          >
+            <button
+              type="button"
+              onClick={() => setTheme('light')}
+              className={`flex items-center justify-center space-x-1.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                theme === 'light'
+                  ? 'bg-white text-amber-600 shadow-sm'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <Sun className="w-3.5 h-3.5" />
+              <span>Light</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTheme('dark')}
+              className={`flex items-center justify-center space-x-1.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                theme === 'dark'
+                  ? 'bg-slate-900 text-sky-400 shadow-sm'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <Moon className="w-3.5 h-3.5" />
+              <span>Dark</span>
+            </button>
+          </div>
+
+          {/* User quick status footer */}
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
           <div className="flex items-center space-x-2 truncate">
             <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
             <span className="truncate font-medium">{user?.name}</span>
@@ -559,6 +794,7 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
           <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
             {activeRole}
           </span>
+          </div>
         </div>
       </aside>
 
@@ -566,32 +802,20 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
       {/* RIGHT PANE: CONTENT AREA                                 */}
       {/* Top: H1 Page Name, Breadcrumb, and Portal Switcher       */}
       {/* ======================================================== */}
-      <main className="flex-1 flex flex-col p-4 sm:p-6 lg:p-8 overflow-x-hidden space-y-6">
+      <main className="flex-1 flex flex-col p-4 sm:p-6 lg:p-8 overflow-x-hidden space-y-5 min-w-0">
         
-        {/* Top Header Bar: Page Name, Breadcrumb, Mobile Toggle, and Role Switcher */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800/80">
-          
-          <div>
-            {/* Mobile menu toggle button */}
-            <div className="flex items-center space-x-2 md:hidden mb-2">
-              <button
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300"
-              >
-                <Menu className="w-4 h-4" />
-                <span>{mobileMenuOpen ? 'Hide Menu' : 'Show Menu'}</span>
-              </button>
-            </div>
-
+        {/* Top Header Bar: Page Name, Breadcrumb, and Storefront Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800/80">
+          <div className="min-w-0">
             {/* H1 Page Name */}
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+            <h1 className="text-xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight truncate">
               {currentMenuItem?.label || 'Dashboard'}
             </h1>
 
             {/* Breadcrumb */}
-            <nav className="flex items-center space-x-1.5 text-xs text-slate-400 dark:text-slate-500 mt-1" aria-label="Breadcrumb">
+            <nav className="flex flex-wrap items-center gap-1 text-xs text-slate-400 dark:text-slate-500 mt-1" aria-label="Breadcrumb">
               {(currentMenuItem?.breadcrumb || ['Dashboard', 'Overview']).map((crumb, idx, arr) => (
-                <div key={idx} className="flex items-center space-x-1.5">
+                <div key={idx} className="flex items-center space-x-1">
                   <span className={idx === arr.length - 1 ? 'font-semibold text-sky-600 dark:text-sky-400' : ''}>
                     {crumb}
                   </span>
@@ -633,11 +857,32 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
         )}
 
         {/* ======================================================== */}
+        {/* CONTENT VIEW: REGIONAL HUB DETAILS (MAP + FRANCHISE)     */}
+        {/* ======================================================== */}
+        {!selectedUserId && !selectedRoleContent && selectedHubId && (
+          <RegionalHubDetailsPage
+            hubId={selectedHubId}
+            onBackToHubs={() => {
+              setSelectedHubId(null);
+              if (window.location.hash.startsWith('#regional-hub/')) {
+                window.history.pushState(null, '', '#dashboard');
+              }
+            }}
+            onViewUserProfile={(uId) => {
+              setSelectedHubId(null);
+              setSelectedUserId(uId);
+              setActiveMenuId('users');
+              window.history.pushState({ userId: uId }, '', `#user-details/${uId}`);
+            }}
+          />
+        )}
+
+        {/* ======================================================== */}
         {/* CONTENT VIEW 1: USERS MANAGEMENT                         */}
         {/* Lists all users with Edit, Delete (Modal), Ban, Roles    */}
         {/* Top button: Add User                                     */}
         {/* ======================================================== */}
-        {!selectedUserId && activeMenuId === 'users' && (
+        {!selectedUserId && !selectedHubId && activeMenuId === 'users' && (
           <div className="space-y-4 flex-1 flex flex-col">
             
             {/* Top Toolbar: Add User Button & Filters */}
@@ -667,8 +912,8 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
               </div>
 
               {/* Search & Status Filters */}
-              <div className="flex items-center space-x-2">
-                <div className="relative">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+                <div className="relative flex-1 sm:flex-initial">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
@@ -678,7 +923,7 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
                       setUsersPage(1);
                     }}
                     placeholder="Search name, email, mobile..."
-                    className="w-48 sm:w-60 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
+                    className="w-full sm:w-60 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
                   />
                 </div>
 
@@ -688,7 +933,7 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
                     setUsersStatusFilter(e.target.value);
                     setUsersPage(1);
                   }}
-                  className="bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none"
+                  className="w-full sm:w-auto bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none"
                 >
                   <option value="all">All Status</option>
                   <option value="active">Active</option>
@@ -699,7 +944,216 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
 
             {/* Users Data Table with Even/Odd Striping & 15 Items/Page */}
             <div className="border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm flex-1 flex flex-col bg-white dark:bg-slate-900">
-              <div className="w-full flex-1">
+              {/* Mobile Card List (< md) */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/60 flex-1">
+                {usersList.length > 0 ? (
+                  usersList.map((u, idx) => {
+                    const isNearBottom = usersList.length > 3
+                      ? idx >= usersList.length - 2
+                      : idx === usersList.length - 1 && usersList.length > 1;
+
+                    return (
+                      <div
+                        key={u._id}
+                        onClick={() => handleViewUser(u)}
+                        className="p-3.5 space-y-2.5 cursor-pointer hover:bg-sky-50/50 dark:hover:bg-slate-800/60 even:bg-slate-50/50 dark:even:bg-slate-800/20"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-start space-x-2.5 min-w-0 flex-1">
+                            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
+                              {u.name?.charAt(0).toUpperCase() || 'U'}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <p className="font-bold text-xs text-slate-900 dark:text-white truncate">{u.name}</p>
+                                {u.isIncomplete && (
+                                  <AlertTriangle className="w-3.5 h-3.5 text-amber-500 fill-amber-500/15 shrink-0" />
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{u.email}</p>
+                              <p className="text-[11px] text-slate-400 truncate">{u.mobile}</p>
+                            </div>
+                          </div>
+
+                          <div onClick={(e) => e.stopPropagation()} className="relative shrink-0">
+                            <button
+                              onClick={() => setUserActionMenuId(userActionMenuId === u._id ? null : u._id)}
+                              type="button"
+                              aria-label="Row Actions"
+                              className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+
+                            {userActionMenuId === u._id && (
+                              <>
+                                <div className="fixed inset-0 z-40" onClick={() => setUserActionMenuId(null)} />
+                                <div
+                                  className={`absolute right-0 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-1.5 z-50 space-y-0.5 text-left ${
+                                    isNearBottom ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                  }`}
+                                >
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setUserActionMenuId(null);
+                                      handleViewUser(u);
+                                    }}
+                                    className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40"
+                                  >
+                                    <Eye className="w-3.5 h-3.5 text-sky-500" />
+                                    <span>View Details</span>
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setUserToEdit(u);
+                                      setUserModalOpen(true);
+                                      setUserActionMenuId(null);
+                                    }}
+                                    className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                  >
+                                    <Edit className="w-3.5 h-3.5 text-slate-500" />
+                                    <span>Edit User</span>
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setUserForRoles(u);
+                                      setManageRolesModalOpen(true);
+                                      setUserActionMenuId(null);
+                                    }}
+                                    className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                  >
+                                    <ShieldCheck className="w-3.5 h-3.5 text-indigo-500" />
+                                    <span>Manage Roles</span>
+                                  </button>
+                                  {u.roles?.includes('spm') && (
+                                    <button
+                                      onClick={() => {
+                                        setUserForStates(u);
+                                        setManageStatesModalOpen(true);
+                                        setUserActionMenuId(null);
+                                      }}
+                                      className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                                    >
+                                      <MapPin className="w-3.5 h-3.5 text-emerald-500" />
+                                      <span>Manage States</span>
+                                    </button>
+                                  )}
+                                  {u.roles?.includes('dpm') && (
+                                    <button
+                                      onClick={() => {
+                                        setUserForDistricts(u);
+                                        setManageDistrictsModalOpen(true);
+                                        setUserActionMenuId(null);
+                                      }}
+                                      className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                                    >
+                                      <Compass className="w-3.5 h-3.5 text-amber-500" />
+                                      <span>Manage Districts</span>
+                                    </button>
+                                  )}
+                                  {u.roles?.includes('seller') && (
+                                    <button
+                                      onClick={() => {
+                                        setUserForSellerAreas(u);
+                                        setManageSellerAreasModalOpen(true);
+                                        setUserActionMenuId(null);
+                                      }}
+                                      className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-sky-700 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40"
+                                    >
+                                      <Store className="w-3.5 h-3.5 text-sky-500" />
+                                      <span>Manage Service Areas</span>
+                                    </button>
+                                  )}
+                                  {u.roles?.includes('franchise') && (
+                                    <button
+                                      onClick={() => {
+                                        setUserForFranchiseArea(u);
+                                        setManageFranchiseAreaModalOpen(true);
+                                        setUserActionMenuId(null);
+                                      }}
+                                      className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/40"
+                                    >
+                                      <PenTool className="w-3.5 h-3.5 text-teal-500" />
+                                      <span>Manage Geofence</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => {
+                                      setUserToBan(u);
+                                      setUserBanModalOpen(true);
+                                      setUserActionMenuId(null);
+                                    }}
+                                    className={`w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                                      u.isActive
+                                        ? 'text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                                        : 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                                    }`}
+                                  >
+                                    {u.isActive ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
+                                    <span>{u.isActive ? 'Ban Account' : 'Unban Account'}</span>
+                                  </button>
+                                  <div className="border-t border-slate-100 dark:border-slate-800 my-1" />
+                                  <button
+                                    onClick={() => {
+                                      setUserToDelete(u);
+                                      setUserDeleteModalOpen(true);
+                                      setUserActionMenuId(null);
+                                    }}
+                                    className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Delete User</span>
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                              u.isActive
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
+                                : 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
+                            {u.isActive ? 'Active' : 'Banned'}
+                          </span>
+                          {u.isIncomplete && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70">
+                              <AlertTriangle className="w-3 h-3 text-amber-500" />
+                              <span>Incomplete</span>
+                            </span>
+                          )}
+                          {(u.roles || ['customer']).map((role) => (
+                            <span
+                              key={role}
+                              className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+                            >
+                              {role.replace('_', ' ')}
+                            </span>
+                          ))}
+                        </div>
+
+                        {u.isIncomplete && u.incompleteReasons?.length > 0 && (
+                          <p className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                            {u.incompleteReasons.join(' • ')}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="py-10 text-center text-xs text-slate-400">
+                    {usersLoading ? 'Loading users...' : 'No users found matching query.'}
+                  </div>
+                )}
+              </div>
+
+              {/* Desktop / Tablet Table (>= md) */}
+              <div className="hidden md:block w-full flex-1">
                 <table className="w-full table-fixed text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-100/70 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 uppercase tracking-wider font-bold text-[11px] border-b border-slate-200 dark:border-slate-800">
@@ -1044,7 +1498,7 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
               </div>
 
               {/* Pagination (15 items/page) */}
-              <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+              <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                 <div>
                   Showing <span className="font-bold text-slate-700 dark:text-slate-200">{usersList.length}</span> of{' '}
                   <span className="font-bold text-slate-700 dark:text-slate-200">{usersTotal}</span> users (15 per page)
@@ -1076,11 +1530,35 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
         )}
 
         {/* ======================================================== */}
-        {/* CONTENT VIEW 2: USER ROLES MANAGEMENT                    */}
-        {/* Lists all roles with Edit, Delete (Modal)                */}
-        {/* Top button: Add Role                                     */}
+        {/* CONTENT VIEW 2: USER ROLES MANAGEMENT (OR ROLE FAQS/VIDS)*/}
         {/* ======================================================== */}
-        {activeMenuId === 'roles' && (
+        {!selectedUserId && selectedRoleContent?.mode === 'faqs' && (
+          <RoleFaqsPage
+            roleId={selectedRoleContent.roleId}
+            onBackToRoles={() => {
+              setSelectedRoleContent(null);
+              setActiveMenuId('roles');
+              if (window.location.hash.startsWith('#role-faqs/')) {
+                window.history.pushState(null, '', '#dashboard');
+              }
+            }}
+          />
+        )}
+
+        {!selectedUserId && selectedRoleContent?.mode === 'videos' && (
+          <RoleVideosPage
+            roleId={selectedRoleContent.roleId}
+            onBackToRoles={() => {
+              setSelectedRoleContent(null);
+              setActiveMenuId('roles');
+              if (window.location.hash.startsWith('#role-videos/')) {
+                window.history.pushState(null, '', '#dashboard');
+              }
+            }}
+          />
+        )}
+
+        {!selectedUserId && !selectedRoleContent && activeMenuId === 'roles' && (
           <div className="space-y-4 flex-1 flex flex-col">
             
             {/* Top Toolbar: Add Role Button & Search */}
@@ -1109,7 +1587,7 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
                 </button>
               </div>
 
-              <div className="relative">
+              <div className="relative w-full sm:w-auto">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
@@ -1119,14 +1597,154 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
                     setRolesPage(1);
                   }}
                   placeholder="Search roles or department..."
-                  className="w-48 sm:w-60 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-purple-500"
+                  className="w-full sm:w-60 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-purple-500"
                 />
               </div>
             </div>
 
             {/* Roles Data Table */}
             <div className="border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm flex-1 flex flex-col bg-white dark:bg-slate-900">
-              <div className="w-full flex-1">
+              {/* Mobile Card List (< md) */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/60 flex-1">
+                {rolesList.length > 0 ? (
+                  rolesList.map((r, idx) => {
+                    const isCoreRole = ['super_admin', 'customer', 'admin'].includes(r.name);
+                    const isNearBottom = rolesList.length > 3
+                      ? idx >= rolesList.length - 2
+                      : idx === rolesList.length - 1 && rolesList.length > 1;
+
+                    return (
+                      <div
+                        key={r._id || r.name}
+                        className="p-3.5 space-y-2 even:bg-slate-50/50 dark:even:bg-slate-800/20"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                              {r.displayName}
+                            </p>
+                            <span className="font-mono text-[11px] font-bold text-purple-600 dark:text-purple-400 break-all">
+                              {r.name}
+                            </span>
+                            {r.description && (
+                              <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">
+                                {r.description}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="relative shrink-0">
+                            <button
+                              onClick={() => setRoleActionMenuId(roleActionMenuId === r._id ? null : r._id)}
+                              type="button"
+                              aria-label="Row Actions"
+                              className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+
+                            {roleActionMenuId === r._id && (
+                              <>
+                                <div className="fixed inset-0 z-40" onClick={() => setRoleActionMenuId(null)} />
+                                <div
+                                  className={`absolute right-0 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-1.5 z-50 space-y-0.5 text-left ${
+                                    isNearBottom ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                  }`}
+                                >
+                                  <button
+                                    onClick={() => {
+                                      setRoleToEdit(r);
+                                      setRoleModalOpen(true);
+                                      setRoleActionMenuId(null);
+                                    }}
+                                    className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                  >
+                                    <Edit className="w-3.5 h-3.5 text-purple-500" />
+                                    <span>Edit Role</span>
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setRoleForDocSettings(r);
+                                      setRoleDocSettingsModalOpen(true);
+                                      setRoleActionMenuId(null);
+                                    }}
+                                    className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                  >
+                                    <FileCheck className="w-3.5 h-3.5 text-indigo-500" />
+                                    <span>Document Settings</span>
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setRoleActionMenuId(null);
+                                      setSelectedRoleContent({
+                                        mode: 'faqs',
+                                        roleId: r._id,
+                                        roleLabel: r.displayName || r.name,
+                                      });
+                                      window.history.pushState(null, '', `#role-faqs/${r._id}`);
+                                    }}
+                                    className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                  >
+                                    <HelpCircle className="w-3.5 h-3.5 text-amber-500" />
+                                    <span>FAQs</span>
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setRoleActionMenuId(null);
+                                      setSelectedRoleContent({
+                                        mode: 'videos',
+                                        roleId: r._id,
+                                        roleLabel: r.displayName || r.name,
+                                      });
+                                      window.history.pushState(null, '', `#role-videos/${r._id}`);
+                                    }}
+                                    className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                  >
+                                    <Video className="w-3.5 h-3.5 text-sky-500" />
+                                    <span>Videos</span>
+                                  </button>
+                                  {!isCoreRole && (
+                                    <button
+                                      onClick={() => {
+                                        setRoleToDelete(r);
+                                        setRoleDeleteModalOpen(true);
+                                        setRoleActionMenuId(null);
+                                      }}
+                                      className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <span>Delete Role</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <span className="capitalize px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium">
+                            {r.department?.replace('_', ' ')}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                            Lvl {r.level}
+                          </span>
+                          <span className="font-bold text-slate-800 dark:text-slate-200">
+                            {r.userCount || 0} user(s)
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="py-10 text-center text-xs text-slate-400">
+                    {rolesLoading ? 'Loading roles...' : 'No roles matching query.'}
+                  </div>
+                )}
+              </div>
+
+              {/* Desktop / Tablet Table (>= md) */}
+              <div className="hidden md:block w-full flex-1">
                 <table className="w-full table-fixed text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-100/70 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 uppercase tracking-wider font-bold text-[11px] border-b border-slate-200 dark:border-slate-800">
@@ -1151,8 +1769,8 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
                             key={r._id || r.name}
                             className="transition-colors hover:bg-sky-50/50 dark:hover:bg-slate-800/80 even:bg-slate-50/60 dark:even:bg-slate-800/30"
                           >
-                            <td className="py-3.5 px-3.5">
-                              <span className="font-mono font-bold text-purple-600 dark:text-purple-400 block" title={r.name}>
+                            <td className="py-3.5 px-3.5 min-w-0">
+                              <span className="font-mono font-bold text-purple-600 dark:text-purple-400 block truncate" title={r.name}>
                                 {r.name}
                               </span>
                             </td>
@@ -1164,17 +1782,17 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
                                 {r.description || 'System defined role'}
                               </p>
                             </td>
-                            <td className="py-3.5 px-3">
+                            <td className="py-3.5 px-3 min-w-0">
                               <span className="capitalize text-slate-600 dark:text-slate-300 truncate block" title={r.department?.replace('_', ' ')}>
                                 {r.department?.replace('_', ' ')}
                               </span>
                             </td>
                             <td className="py-3.5 px-2 text-center">
-                              <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                              <span className="inline-block whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                                 Lvl {r.level}
                               </span>
                             </td>
-                            <td className="py-3.5 px-2 text-center font-bold text-slate-900 dark:text-white">
+                            <td className="py-3.5 px-2 text-center font-bold text-slate-900 dark:text-white whitespace-nowrap">
                               {r.userCount || 0} user(s)
                             </td>
 
@@ -1222,6 +1840,38 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
                                         <span>Document Settings</span>
                                       </button>
 
+                                      <button
+                                        onClick={() => {
+                                          setRoleActionMenuId(null);
+                                          setSelectedRoleContent({
+                                            mode: 'faqs',
+                                            roleId: r._id,
+                                            roleLabel: r.displayName || r.name,
+                                          });
+                                          window.history.pushState(null, '', `#role-faqs/${r._id}`);
+                                        }}
+                                        className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                      >
+                                        <HelpCircle className="w-3.5 h-3.5 text-amber-500" />
+                                        <span>FAQs</span>
+                                      </button>
+
+                                      <button
+                                        onClick={() => {
+                                          setRoleActionMenuId(null);
+                                          setSelectedRoleContent({
+                                            mode: 'videos',
+                                            roleId: r._id,
+                                            roleLabel: r.displayName || r.name,
+                                          });
+                                          window.history.pushState(null, '', `#role-videos/${r._id}`);
+                                        }}
+                                        className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                      >
+                                        <Video className="w-3.5 h-3.5 text-sky-500" />
+                                        <span>Videos</span>
+                                      </button>
+
                                       {!isCoreRole && (
                                         <button
                                           onClick={() => {
@@ -1255,7 +1905,7 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
               </div>
 
               {/* Roles Pagination (15 items/page) */}
-              <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+              <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                 <div>
                   Showing <span className="font-bold text-slate-700 dark:text-slate-200">{rolesList.length}</span> of{' '}
                   <span className="font-bold text-slate-700 dark:text-slate-200">{rolesTotal}</span> roles (15 per page)
@@ -1320,7 +1970,7 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
                 </button>
               </div>
 
-              <div className="relative">
+              <div className="relative w-full sm:w-auto">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
@@ -1330,14 +1980,113 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
                     setDocTypesPage(1);
                   }}
                   placeholder="Search document name or code..."
-                  className="w-48 sm:w-60 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
+                  className="w-full sm:w-60 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
                 />
               </div>
             </div>
 
             {/* Document Types Data Table */}
             <div className="border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm flex-1 flex flex-col bg-white dark:bg-slate-900">
-              <div className="w-full flex-1">
+              {/* Mobile Card List (< md) */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/60 flex-1">
+                {docTypesList.length > 0 ? (
+                  docTypesList.map((d, idx) => {
+                    const isNearBottom = docTypesList.length > 3
+                      ? idx >= docTypesList.length - 2
+                      : idx === docTypesList.length - 1 && docTypesList.length > 1;
+
+                    return (
+                      <div
+                        key={d._id || d.code}
+                        className="p-3.5 space-y-2 even:bg-slate-50/50 dark:even:bg-slate-800/20"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-start space-x-2.5 min-w-0 flex-1">
+                            <div className="w-8 h-8 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0 border border-sky-200/50 dark:border-sky-800/50">
+                              <FileCheck className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                                {d.name}
+                              </p>
+                              <span className="font-mono text-[11px] font-bold text-sky-600 dark:text-sky-400 break-all">
+                                {d.code}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="relative shrink-0">
+                            <button
+                              onClick={() => setDocTypeActionMenuId(docTypeActionMenuId === d._id ? null : d._id)}
+                              type="button"
+                              aria-label="Row Actions"
+                              className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+
+                            {docTypeActionMenuId === d._id && (
+                              <>
+                                <div className="fixed inset-0 z-40" onClick={() => setDocTypeActionMenuId(null)} />
+                                <div
+                                  className={`absolute right-0 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-1.5 z-50 space-y-0.5 text-left ${
+                                    isNearBottom ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                  }`}
+                                >
+                                  <button
+                                    onClick={() => {
+                                      setDocTypeToEdit(d);
+                                      setDocTypeModalOpen(true);
+                                      setDocTypeActionMenuId(null);
+                                    }}
+                                    className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                  >
+                                    <Edit className="w-3.5 h-3.5 text-sky-500" />
+                                    <span>Edit Document Type</span>
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setDocTypeToDelete(d);
+                                      setDocTypeDeleteModalOpen(true);
+                                      setDocTypeActionMenuId(null);
+                                    }}
+                                    className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Delete Document Type</span>
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 flex-1 min-w-0">
+                            {d.description || '—'}
+                          </p>
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 ${
+                              d.isActive
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
+                                : 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
+                            {d.isActive ? 'Active' : 'Inactive'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="py-10 text-center text-xs text-slate-400">
+                    {docTypesLoading ? 'Loading document types...' : 'No document types matching query.'}
+                  </div>
+                )}
+              </div>
+
+              {/* Desktop / Tablet Table (>= md) */}
+              <div className="hidden md:block w-full flex-1">
                 <table className="w-full table-fixed text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-100/70 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 uppercase tracking-wider font-bold text-[11px] border-b border-slate-200 dark:border-slate-800">
@@ -1455,7 +2204,7 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
               </div>
 
               {/* Pagination (15 items/page) */}
-              <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+              <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                 <div>
                   Showing <span className="font-bold text-slate-700 dark:text-slate-200">{docTypesList.length}</span> of{' '}
                   <span className="font-bold text-slate-700 dark:text-slate-200">{docTypesTotal}</span> document types (15 per page)
@@ -1537,17 +2286,362 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
         {/* ======================================================== */}
         {/* CONTENT VIEW 5: SITE MANAGEMENT - ABOUT US                */}
         {/* ======================================================== */}
-        {activeMenuId === 'about_us' && (
+        {!selectedUserId && !selectedRoleContent && activeMenuId === 'about_us' && (
           <AboutUsEditor />
         )}
 
+        {/* ======================================================== */}
+        {/* CONTENT VIEW 6: SUPPORT - FAQS, VIDEOS & TICKETS         */}
+        {/* ======================================================== */}
+        {!selectedUserId && !selectedRoleContent && activeMenuId === 'support_faqs' && (
+          <SupportFaqsPage />
+        )}
+
+        {!selectedUserId && !selectedRoleContent && activeMenuId === 'support_videos' && (
+          <SupportVideosPage />
+        )}
+
+        {!selectedUserId && !selectedRoleContent && activeMenuId === 'support_tickets' && (
+          <SupportTicketsPage />
+        )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          activeMenuId === 'manage_tickets' &&
+          hasRolePermission(['super_admin', 'admin']) && <ManageTicketsPage />}
+
+        {/* ======================================================== */}
+        {/* CONTENT VIEW: GOVERNANCE & REGIONAL - REGIONAL HUBS      */}
+        {/* Paginated list of Franchise hubs & geofence service areas*/}
+        {/* Clicking a hub opens RegionalHubDetailsPage (map + info) */}
+        {/* ======================================================== */}
+        {!selectedUserId && !selectedRoleContent && !selectedHubId && activeMenuId === 'hubs' && (
+          <div className="space-y-4 flex-1 flex flex-col">
+            {/* Top Toolbar: Refresh, Search & Status Filter */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center space-x-2">
+                <button
+                  onClick={fetchHubs}
+                  disabled={hubsLoading}
+                  type="button"
+                  className="inline-flex items-center space-x-2 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${hubsLoading ? 'animate-spin' : ''}`} />
+                  <span>Refresh Hubs</span>
+                </button>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+                <div className="relative flex-1 sm:flex-initial">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={hubsSearch}
+                    onChange={(e) => {
+                      setHubsSearch(e.target.value);
+                      setHubsPage(1);
+                    }}
+                    placeholder="Search franchise, zone, or city..."
+                    className="w-full sm:w-64 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+
+                <select
+                  value={hubsStatusFilter}
+                  onChange={(e) => {
+                    setHubsStatusFilter(e.target.value);
+                    setHubsPage(1);
+                  }}
+                  className="w-full sm:w-auto bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none"
+                >
+                  <option value="all">All Hubs</option>
+                  <option value="geofenced">Geofenced Only</option>
+                  <option value="pending">Pending Geofence</option>
+                  <option value="active">Active Accounts</option>
+                  <option value="banned">Banned Accounts</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Regional Hubs Data Table + Mobile Card List */}
+            <div className="border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm flex-1 flex flex-col bg-white dark:bg-slate-900">
+              {/* Mobile Card List (< md) */}
+              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/60 flex-1">
+                {hubsList.length > 0 ? (
+                  hubsList.map((hub) => {
+                    const fArea = hub.franchiseServiceArea || {};
+                    const hasGeofence = (fArea.geometry?.coordinates?.[0]?.length || 0) >= 4;
+
+                    return (
+                      <div
+                        key={hub._id}
+                        onClick={() => handleViewHub(hub)}
+                        className="p-3.5 space-y-2.5 cursor-pointer hover:bg-sky-50/50 dark:hover:bg-slate-800/60 even:bg-slate-50/50 dark:even:bg-slate-800/20"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center space-x-2.5 min-w-0">
+                            <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 border border-teal-200/60 dark:border-teal-800/60">
+                              <Building2 className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                                {fArea.name || `${hub.name} Hub`}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                Franchise: {hub.name}
+                              </p>
+                            </div>
+                          </div>
+
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 ${
+                              hasGeofence
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
+                                : 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400'
+                            }`}
+                          >
+                            {hasGeofence ? 'Geofenced' : 'Pending'}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="truncate">{fArea.searchLocation || hub.email}</span>
+                          <span className="font-semibold text-teal-600 dark:text-teal-400 shrink-0 ml-2">
+                            {hasGeofence
+                              ? fArea.areaSqKm > 0
+                                ? `~${fArea.areaSqKm} km²`
+                                : `${fArea.geometry.coordinates[0].length - 1} pts`
+                              : 'Not drawn'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="py-8 px-4 text-center text-xs text-slate-400">
+                    {hubsLoading ? 'Loading regional hubs...' : 'No franchise regional hubs found.'}
+                  </div>
+                )}
+              </div>
+
+              {/* Desktop Table (md+) */}
+              <div className="hidden md:block w-full flex-1">
+                <table className="w-full table-fixed text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100/70 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 uppercase tracking-wider font-bold text-[11px] border-b border-slate-200 dark:border-slate-800">
+                      <th className="py-3 px-3.5 w-[26%]">Service Zone & Location</th>
+                      <th className="py-3 px-3 w-[25%]">Associated Franchise</th>
+                      <th className="py-3 px-3 w-[19%]">Coverage Area</th>
+                      <th className="py-3 px-2 w-[18%] text-center">Geofence Status</th>
+                      <th className="py-3 px-4 w-[12%] text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
+                    {hubsList.length > 0 ? (
+                      hubsList.map((hub, idx) => {
+                        const fArea = hub.franchiseServiceArea || {};
+                        const ring = fArea.geometry?.coordinates?.[0] || [];
+                        const hasGeofence = ring.length >= 4;
+                        const isNearBottom = hubsList.length > 3
+                          ? idx >= hubsList.length - 2
+                          : idx === hubsList.length - 1 && hubsList.length > 1;
+                        const canEditGeo = ['super_admin', 'admin'].includes(activeRole);
+                        const canViewProfile = [
+                          'super_admin',
+                          'admin',
+                          'customer_support_manager',
+                          'customer_support_agent',
+                        ].includes(activeRole);
+
+                        return (
+                          <tr
+                            key={hub._id}
+                            onClick={() => handleViewHub(hub)}
+                            className="cursor-pointer transition-colors hover:bg-sky-50/50 dark:hover:bg-slate-800/80 even:bg-slate-50/60 dark:even:bg-slate-800/30"
+                          >
+                            <td className="py-3.5 px-3.5">
+                              <div className="flex items-center space-x-2.5 min-w-0">
+                                <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 border border-teal-200/50 dark:border-teal-800/50">
+                                  <MapPin className="w-4 h-4" />
+                                </div>
+                                <div className="min-w-0">
+                                  <p
+                                    className="font-bold text-slate-900 dark:text-white truncate"
+                                    title={fArea.name || `${hub.name} Hub`}
+                                  >
+                                    {fArea.name || `${hub.name} Hub`}
+                                  </p>
+                                  <p
+                                    className="text-[11px] text-slate-400 truncate"
+                                    title={fArea.searchLocation || 'No location set'}
+                                  >
+                                    {fArea.searchLocation || 'No location searched'}
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+
+                            <td className="py-3.5 px-3 min-w-0">
+                              <p className="font-bold text-slate-900 dark:text-white truncate" title={hub.name}>
+                                {hub.name}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate" title={hub.email}>
+                                {hub.email} • {hub.mobile}
+                              </p>
+                            </td>
+
+                            <td className="py-3.5 px-3 min-w-0">
+                              {hasGeofence ? (
+                                <div>
+                                  <p className="font-bold text-teal-600 dark:text-teal-400 truncate">
+                                    {fArea.areaSqKm > 0 ? `~${fArea.areaSqKm} km²` : 'Custom Polygon'}
+                                  </p>
+                                  <p className="text-[11px] text-slate-400 truncate">
+                                    {ring.length - 1} boundary vertices
+                                  </p>
+                                </div>
+                              ) : (
+                                <span className="text-slate-400 text-[11px]">Not configured</span>
+                              )}
+                            </td>
+
+                            <td className="py-3.5 px-2 text-center">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                  hasGeofence
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
+                                    : 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400'
+                                }`}
+                              >
+                                {hasGeofence ? 'Geofenced' : 'Pending'}
+                              </span>
+                            </td>
+
+                            {/* Triple-Dot Actions */}
+                            <td onClick={(e) => e.stopPropagation()} className="py-3.5 px-4 text-right">
+                              <div className="relative inline-block text-left">
+                                <button
+                                  onClick={() => setHubActionMenuId(hubActionMenuId === hub._id ? null : hub._id)}
+                                  type="button"
+                                  aria-label="Row Actions"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                                >
+                                  <MoreVertical className="w-4 h-4" />
+                                </button>
+
+                                {hubActionMenuId === hub._id && (
+                                  <>
+                                    <div className="fixed inset-0 z-40" onClick={() => setHubActionMenuId(null)} />
+                                    <div
+                                      className={`absolute right-0 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-1.5 z-50 space-y-0.5 text-left animate-in fade-in zoom-in-95 duration-100 ${
+                                        isNearBottom ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                                      }`}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setHubActionMenuId(null);
+                                          handleViewHub(hub);
+                                        }}
+                                        className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/40"
+                                      >
+                                        <MapPin className="w-3.5 h-3.5" />
+                                        <span>View Map &amp; Details</span>
+                                      </button>
+
+                                      {canEditGeo && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setUserForFranchiseArea(hub);
+                                            setManageFranchiseAreaModalOpen(true);
+                                            setHubActionMenuId(null);
+                                          }}
+                                          className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40"
+                                        >
+                                          <PenTool className="w-3.5 h-3.5" />
+                                          <span>{hasGeofence ? 'Edit Geofence' : 'Draw Geofence'}</span>
+                                        </button>
+                                      )}
+
+                                      {canViewProfile && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setHubActionMenuId(null);
+                                            handleViewUser(hub);
+                                          }}
+                                          className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                        >
+                                          <Eye className="w-3.5 h-3.5 text-slate-500" />
+                                          <span>View User Profile</span>
+                                        </button>
+                                      )}
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-slate-400">
+                          {hubsLoading ? 'Loading regional hubs...' : 'No franchise regional hubs matching query.'}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination (15 items/page) */}
+              <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <div>
+                  Showing <span className="font-bold text-slate-700 dark:text-slate-200">{hubsList.length}</span> of{' '}
+                  <span className="font-bold text-slate-700 dark:text-slate-200">{hubsTotal}</span> regional hub(s) (15 per page)
+                </div>
+
+                <div className="flex items-center space-x-1">
+                  <button
+                    onClick={() => setHubsPage((p) => Math.max(p - 1, 1))}
+                    disabled={hubsPage === 1}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <span className="px-3 py-1 font-semibold text-slate-800 dark:text-slate-200">
+                    Page {hubsPage} of {Math.ceil(hubsTotal / ITEMS_PER_PAGE) || 1}
+                  </span>
+                  <button
+                    onClick={() => setHubsPage((p) => p + 1)}
+                    disabled={hubsPage >= Math.ceil(hubsTotal / ITEMS_PER_PAGE)}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Fallback for other items */}
-        {activeMenuId !== 'users' &&
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          activeMenuId !== 'users' &&
           activeMenuId !== 'roles' &&
           activeMenuId !== 'document_types' &&
+          activeMenuId !== 'hubs' &&
           activeMenuId !== 'overview' &&
           activeMenuId !== 'contact_details' &&
-          activeMenuId !== 'about_us' && (
+          activeMenuId !== 'about_us' &&
+          activeMenuId !== 'support_faqs' &&
+          activeMenuId !== 'support_videos' &&
+          activeMenuId !== 'support_tickets' &&
+          activeMenuId !== 'manage_tickets' && (
           <div className="p-10 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-3xl space-y-2">
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
               {currentMenuItem?.label}
@@ -1711,7 +2805,12 @@ export default function DashboardPage({ onNavigate, viewingUserId = null }) {
           setManageFranchiseAreaModalOpen(false);
           setUserForFranchiseArea(null);
         }}
-        onSuccess={fetchUsers}
+        onSuccess={() => {
+          fetchUsers();
+          if (activeMenuId === 'hubs') {
+            fetchHubs();
+          }
+        }}
       />
 
     </div>
