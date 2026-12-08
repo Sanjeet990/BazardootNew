@@ -186,9 +186,14 @@ export default function DeliveryLocationModal({
       let district = '';
       let state = '';
 
-      // Lookup Indian postal pin code details
+      // Lookup Indian postal pin code details (with timeout + Nominatim fallback)
       try {
-        const res = await fetch(`https://api.postalpincode.in/pincode/${clean}`);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
+        const res = await fetch(`https://api.postalpincode.in/pincode/${clean}`, {
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
         if (res.ok) {
           const json = await res.json();
           const po = json?.[0]?.PostOffice?.[0];
@@ -199,7 +204,26 @@ export default function DeliveryLocationModal({
           }
         }
       } catch {
-        // Fallback if postal API is unreachable
+        // Fallback below if postal API times out or is unreachable
+      }
+
+      if (!district || !state) {
+        try {
+          const nomRes = await fetch(
+            `https://nominatim.openstreetmap.org/search?postalcode=${encodeURIComponent(
+              clean
+            )}&country=India&format=json&addressdetails=1`
+          );
+          if (nomRes.ok) {
+            const nomJson = await nomRes.json();
+            const addr = nomJson?.[0]?.address || {};
+            if (!city) city = addr.city || addr.town || addr.village || addr.county || '';
+            if (!district) district = addr.state_district || addr.county || '';
+            if (!state) state = addr.state || '';
+          }
+        } catch {
+          // Ignore fallback error
+        }
       }
 
       const loc = {

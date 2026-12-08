@@ -65,6 +65,7 @@ const mediaRoute = require('./route/mediaRoute');
 const aiConfigRoute = require('./route/aiConfigRoute');
 const productRoute = require('./route/productRoute');
 const reviewRoute = require('./route/reviewRoute');
+const homepageRoute = require('./route/homepageRoute');
 
 app.use('/api/health', healthRoute);
 app.use('/api/auth', authRoute);
@@ -88,6 +89,7 @@ app.use('/api/media', mediaRoute);
 app.use('/api/ai-config', aiConfigRoute);
 app.use('/api/products', productRoute);
 app.use('/api/reviews', reviewRoute);
+app.use('/api/homepages', homepageRoute);
 
 // Root API route
 app.get('/api', (req, res) => {

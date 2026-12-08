@@ -59,7 +59,9 @@ import {
   Shapes,
   Tag,
   Receipt,
-  Wallet
+  Wallet,
+  LayoutTemplate,
+  ClipboardCheck
 } from 'lucide-react';
 import { useAuth } from '../atoms/authAtom';
 import { useTheme } from '../atoms/themeAtom';
@@ -101,6 +103,8 @@ import CouponsPage from './CouponsPage';
 import CouponFormPage from './CouponFormPage';
 import FooterManagementPage from './FooterManagementPage';
 import PagesManagementPage from './PagesManagementPage';
+import HomepagesPage from './HomepagesPage';
+import HomepageRequestsPage from './HomepageRequestsPage';
 import MediaGalleryPage from './MediaGalleryPage';
 import AiConfigPage from './AiConfigPage';
 import { toast } from 'react-toastify';
@@ -204,6 +208,27 @@ const MENU_SCHEMA = [
         icon: Newspaper,
         roles: ['super_admin', 'admin'],
         breadcrumb: ['Dashboard', 'Site Management', 'Pages'],
+      },
+    ],
+  },
+  {
+    category: 'Homepage',
+    id: 'homepage_management_section',
+    roles: ['super_admin', 'admin', 'customer_support_manager', 'spm', 'dpm'],
+    items: [
+      {
+        id: 'homepages',
+        label: 'Homepage Management',
+        icon: LayoutTemplate,
+        roles: ['super_admin', 'admin', 'customer_support_manager', 'spm', 'dpm'],
+        breadcrumb: ['Dashboard', 'Homepage', 'Homepage Management'],
+      },
+      {
+        id: 'homepage_requests',
+        label: 'Homepage Requests',
+        icon: ClipboardCheck,
+        roles: ['super_admin', 'admin', 'customer_support_manager'],
+        breadcrumb: ['Dashboard', 'Homepage', 'Homepage Requests'],
       },
     ],
   },
@@ -2708,6 +2733,30 @@ export default function DashboardPage({
           !selectedHubId &&
           !selectedShippingModeId &&
           activeMenuId === 'pages' && <PagesManagementPage />}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          activeMenuId === 'homepages' && (
+            <HomepagesPage
+              onPreviewHomepage={(id) => {
+                onNavigate?.(`home?previewHomepage=${id}`);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          activeMenuId === 'homepage_requests' && (
+            <HomepageRequestsPage
+              onPreviewHomepage={(id) => {
+                onNavigate?.(`home?previewHomepage=${id}`);
+              }}
+            />
+          )}
 
         {/* ======================================================== */}
         {/* CONTENT VIEW: MEDIA & AI - GALLERY & AI CONFIGURATION     */}
