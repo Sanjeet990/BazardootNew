@@ -1,12 +1,14 @@
 ﻿import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
-  LayoutDashboard,
+  CircleHelp,
   LogIn,
   LogOut,
   MapPin,
   Moon,
+  Package,
   Sun,
+  Ticket,
   User,
 } from 'lucide-react';
 import { useTheme } from '../atoms/themeAtom';
@@ -115,7 +117,16 @@ export default function AccountMenuDropdown({
               className="w-full flex items-center space-x-2.5 p-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               <User className="w-4 h-4 text-slate-500" />
-              <span>My Account</span>
+              <span>My Profile</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => go('orders')}
+              className="w-full flex items-center space-x-2.5 p-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <Package className="w-4 h-4 text-sky-500" />
+              <span>My Orders</span>
             </button>
 
             <button
@@ -127,16 +138,23 @@ export default function AccountMenuDropdown({
               <span>My Addresses</span>
             </button>
 
-            {isManagementActive && (
-              <button
-                type="button"
-                onClick={() => go('dashboard')}
-                className="w-full flex items-center space-x-2.5 p-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              >
-                <LayoutDashboard className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                <span>Dashboard</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => go('my-tickets')}
+              className="w-full flex items-center space-x-2.5 p-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <Ticket className="w-4 h-4 text-amber-500" />
+              <span>My Tickets</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => go('my-faqs')}
+              className="w-full flex items-center space-x-2.5 p-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <CircleHelp className="w-4 h-4 text-violet-500" />
+              <span>FAQs</span>
+            </button>
           </div>
 
           <div className="pt-1 border-t border-slate-100 dark:border-slate-800">

@@ -67,6 +67,7 @@ const productRoute = require('./route/productRoute');
 const reviewRoute = require('./route/reviewRoute');
 const paymentGatewayRoute = require('./route/paymentGatewayRoute');
 const orderRoute = require('./route/orderRoute');
+const returnRoute = require('./route/returnRoute');
 const homepageRoute = require('./route/homepageRoute');
 const headerMenuRoute = require('./route/headerMenuRoute');
 
@@ -94,6 +95,7 @@ app.use('/api/products', productRoute);
 app.use('/api/reviews', reviewRoute);
 app.use('/api/payment-gateways', paymentGatewayRoute);
 app.use('/api/orders', orderRoute);
+app.use('/api/returns', returnRoute);
 app.use('/api/homepages', homepageRoute);
 app.use('/api/header-menus', headerMenuRoute);
 

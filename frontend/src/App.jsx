@@ -185,6 +185,17 @@ function parseHash(hash) {
       adminOrderId: parts[1] || '',
     };
   }
+  if (clean.startsWith('admin-return/')) {
+    return {
+      tab: 'admin-return',
+      menuId: null,
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: null,
+      adminReturnId: parts[1] || '',
+    };
+  }
   if (clean.startsWith('checkout/')) {
     return {
       tab: 'checkout',
@@ -422,7 +433,7 @@ function AppContent() {
 
     // Dashboard detail sub-pages (users, hubs, roles, shipping modes) also get
     // their own deep links so they can be shared/bookmarked and survive reload.
-    const detailPrefixes = ['home?previewHomepage=', 'home?previewHeaderMenu=', 'user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/', 'units/', 'categories/', 'catalog/', 'search', 'products/', 'product/', 'seller/', 'checkout/', 'order-payment/', 'admin-order/', 'commission/', 'gst/', 'offer/', 'coupon/'];
+    const detailPrefixes = ['home?previewHomepage=', 'home?previewHeaderMenu=', 'user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/', 'units/', 'categories/', 'catalog/', 'search', 'products/', 'product/', 'seller/', 'checkout/', 'order-payment/', 'admin-order/', 'admin-return/', 'commission/', 'gst/', 'offer/', 'coupon/'];
     if (typeof tab === 'string' && detailPrefixes.some((prefix) => tab.startsWith(prefix))) {
       const nextInfo = parseHash(`#${tab}`);
       setRouteInfo(nextInfo);
@@ -518,7 +529,7 @@ function AppContent() {
       }
     }
 
-    const isDashboardRoute = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'admin-order', 'commission', 'gst', 'offer', 'coupon'].includes(activeTab);
+    const isDashboardRoute = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'admin-order', 'admin-return', 'commission', 'gst', 'offer', 'coupon'].includes(activeTab);
 
     // If not logged in and attempting to access dashboard or governance pages, redirect to login
     if (!user && isDashboardRoute) {
@@ -1006,7 +1017,7 @@ function AppContent() {
               toast.info('You have been signed out.');
             }}
           />
-        ) : ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'products', 'admin-order', 'commission', 'gst', 'offer', 'coupon'].includes(activeTab) ? (
+        ) : ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'products', 'admin-order', 'admin-return', 'commission', 'gst', 'offer', 'coupon'].includes(activeTab) ? (
           <DashboardPage
             onNavigate={navigateTo}
             viewingMenuId={activeTab === 'dashboard' ? routeInfo.menuId || null : null}
@@ -1017,6 +1028,7 @@ function AppContent() {
             viewingCategoryId={activeTab === 'category-detail' ? routeInfo.categoryId : null}
             viewingProductId={activeTab === 'products' ? routeInfo.productId : null}
             viewingOrderId={activeTab === 'admin-order' ? routeInfo.adminOrderId : null}
+            viewingReturnId={activeTab === 'admin-return' ? routeInfo.adminReturnId : null}
             viewingCommissionId={activeTab === 'commission' ? routeInfo.commissionId : null}
             viewingGstId={activeTab === 'gst' ? routeInfo.gstId : null}
             viewingOfferId={activeTab === 'offer' ? routeInfo.offerId : null}

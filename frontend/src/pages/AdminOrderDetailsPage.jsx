@@ -11,10 +11,13 @@ import {
   XCircle,
   RefreshCw,
   Save,
+  Printer,
+  QrCode,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 import { setPageMeta } from '../utils/seo';
+import { printOrderInvoice, printPackingLabel } from '../utils/orderPrint';
 
 export default function AdminOrderDetailsPage({ orderId, onBack }) {
   const [order, setOrder] = useState(null);
@@ -113,6 +116,30 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              printOrderInvoice(order).catch((err) =>
+                toast.error(err.message || 'Unable to open invoice print window.')
+              )
+            }
+            className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold transition-colors"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Print Invoice</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              printPackingLabel(order).catch((err) =>
+                toast.error(err.message || 'Unable to open packing label print window.')
+              )
+            }
+            className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors"
+          >
+            <QrCode className="w-3.5 h-3.5" />
+            <span>Print Label (QR)</span>
+          </button>
           {order.orderStatus === 'placed' && (
             <button
               type="button"

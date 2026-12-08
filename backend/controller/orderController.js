@@ -277,6 +277,9 @@ async function buildCheckoutItems({ sellerId, isQuickOrder, requestedItems }) {
       lineTotal,
       platformCommissionPerUnit: commissionPerUnit,
       platformCommissionTotal: Math.round(commissionPerUnit * qty * 100) / 100,
+      isReturnable: product.isReturnable !== false,
+      returnWindowDays: Math.max(0, Number(product.returnWindowDays ?? 7)),
+      isReplaceable: product.isReplaceable !== false,
       weight: product.weight || 500,
       weightUnit: product.weightUnit || 'g',
       length: product.length || 15,
@@ -719,13 +722,49 @@ exports.getMyOrders = async (req, res) => {
     const limit = Math.max(1, Math.min(50, parseInt(req.query.limit, 10) || 15));
 
     const filter = { userId: req.user._id };
-    const [items, total] = await Promise.all([
+    const [rawItems, total] = await Promise.all([
       Order.find(filter)
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
-        .limit(limit),
+        .limit(limit)
+        .lean(),
       Order.countDocuments(filter),
     ]);
+
+    // Backfill return policy metadata from Product for any older orders missing it
+    const allProdIds = [];
+    for (const o of rawItems) {
+      for (const it of o.items || []) {
+        if (it.isReturnable === undefined || it.returnWindowDays === undefined) {
+          allProdIds.push(it.productId);
+        }
+      }
+    }
+    const prodMap = new Map();
+    if (allProdIds.length > 0) {
+      const prods = await Product.find({ _id: { $in: allProdIds } })
+        .select('isReturnable returnWindowDays isReplaceable')
+        .lean();
+      for (const p of prods) prodMap.set(String(p._id), p);
+    }
+
+    const items = rawItems.map((o) => {
+      const deliveredEntry = (o.statusHistory || []).find((h) => h.status === 'delivered');
+      const deliveredAt = o.deliveredAt || deliveredEntry?.updatedAt || (o.orderStatus === 'delivered' ? o.updatedAt : null);
+      return {
+        ...o,
+        deliveredAt,
+        items: (o.items || []).map((it) => {
+          const p = prodMap.get(String(it.productId));
+          return {
+            ...it,
+            isReturnable: it.isReturnable !== undefined ? it.isReturnable : (p ? p.isReturnable !== false : true),
+            returnWindowDays: it.returnWindowDays !== undefined ? it.returnWindowDays : Number(p?.returnWindowDays ?? 7),
+            isReplaceable: it.isReplaceable !== undefined ? it.isReplaceable : (p ? p.isReplaceable !== false : true),
+          };
+        }),
+      };
+    });
 
     return res.status(200).json({
       status: 'success',
@@ -947,6 +986,9 @@ exports.updateOrderStatus = async (req, res) => {
     const note = String(req.body?.note || '').trim() || `Order marked as ${nextStatus}`;
 
     order.orderStatus = nextStatus;
+    if (nextStatus === 'delivered' && !order.deliveredAt) {
+      order.deliveredAt = new Date();
+    }
     if (req.body?.paymentStatus && ['pending', 'paid', 'failed', 'refunded'].includes(req.body.paymentStatus)) {
       order.paymentStatus = req.body.paymentStatus;
     }

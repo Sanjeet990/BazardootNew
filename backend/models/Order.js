@@ -22,6 +22,9 @@ const OrderItemSchema = new mongoose.Schema(
     lineTotal: { type: Number, required: true, min: 0 },
     platformCommissionPerUnit: { type: Number, default: 0, min: 0 },
     platformCommissionTotal: { type: Number, default: 0, min: 0 },
+    isReturnable: { type: Boolean, default: true },
+    returnWindowDays: { type: Number, default: 7, min: 0 },
+    isReplaceable: { type: Boolean, default: true },
   },
   { _id: false }
 );
@@ -118,6 +121,10 @@ const OrderSchema = new mongoose.Schema(
       enum: ['placed', 'confirmed', 'packed', 'shipped', 'delivered', 'rejected', 'cancelled'],
       default: 'placed',
       index: true,
+    },
+    deliveredAt: {
+      type: Date,
+      default: null,
     },
     statusHistory: [
       {

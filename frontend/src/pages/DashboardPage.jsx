@@ -10,6 +10,7 @@ import {
   Package,
   MessageSquare,
   CreditCard,
+  RotateCcw,
   ArrowLeftRight, 
   ChevronDown, 
   ChevronLeft, 
@@ -97,6 +98,8 @@ import ProductReviewsPage from './ProductReviewsPage';
 import PaymentGatewaysPage from './PaymentGatewaysPage';
 import AdminOrdersPage from './AdminOrdersPage';
 import AdminOrderDetailsPage from './AdminOrderDetailsPage';
+import AdminReturnsPage from './AdminReturnsPage';
+import AdminReturnDetailsPage from './AdminReturnDetailsPage';
 import CommissionsPage from './CommissionsPage';
 import CommissionFormPage from './CommissionFormPage';
 import GstPage from './GstPage';
@@ -284,6 +287,13 @@ const MENU_SCHEMA = [
         icon: ShoppingBag,
         roles: ['super_admin', 'admin', 'customer_support_manager', 'spm', 'dpm', 'franchise', 'seller'],
         breadcrumb: ['Dashboard', 'Catalog', 'Orders'],
+      },
+      {
+        id: 'returns',
+        label: 'Returns',
+        icon: RotateCcw,
+        roles: ['super_admin', 'admin', 'customer_support_manager', 'spm', 'dpm', 'franchise', 'seller'],
+        breadcrumb: ['Dashboard', 'Catalog', 'Returns'],
       },
       {
         id: 'product_reviews',
@@ -485,6 +495,7 @@ export default function DashboardPage({
   viewingCategoryId = null,
   viewingProductId = null,
   viewingOrderId = null,
+  viewingReturnId = null,
   viewingCommissionId = null,
   viewingGstId = null,
   viewingOfferId = null,
@@ -513,6 +524,8 @@ export default function DashboardPage({
   const [productInitialMode, setProductInitialMode] = useState('view');
   // Selected Order ID when viewing order details
   const [selectedOrderId, setSelectedOrderId] = useState(viewingOrderId);
+  // Selected Return ID when viewing return details
+  const [selectedReturnId, setSelectedReturnId] = useState(viewingReturnId);
   // Selected Commission ID ('new' or ObjectId) when viewing/adding/editing on a separate page
   const [selectedCommissionId, setSelectedCommissionId] = useState(viewingCommissionId);
   const [commissionInitialMode, setCommissionInitialMode] = useState('view');
@@ -614,9 +627,25 @@ export default function DashboardPage({
       setSelectedUnitId(null);
       setSelectedCategoryId(null);
       setSelectedProductId(null);
+      setSelectedReturnId(null);
       setActiveMenuId('orders');
     }
   }, [viewingOrderId]);
+
+  useEffect(() => {
+    setSelectedReturnId(viewingReturnId);
+    if (viewingReturnId) {
+      setSelectedUserId(null);
+      setSelectedHubId(null);
+      setSelectedRoleContent(null);
+      setSelectedShippingModeId(null);
+      setSelectedUnitId(null);
+      setSelectedCategoryId(null);
+      setSelectedProductId(null);
+      setSelectedOrderId(null);
+      setActiveMenuId('returns');
+    }
+  }, [viewingReturnId]);
 
   useEffect(() => {
     setSelectedCommissionId(viewingCommissionId);
@@ -697,6 +726,7 @@ export default function DashboardPage({
     if (viewingCategoryId) return 'categories';
     if (viewingProductId) return 'products';
     if (viewingOrderId) return 'orders';
+    if (viewingReturnId) return 'returns';
     if (viewingCommissionId) return 'commissions';
     if (viewingGstId) return 'gst';
     if (viewingOfferId) return 'offers';
@@ -744,7 +774,7 @@ export default function DashboardPage({
   // Keep the hash in sync with the active menu so the address bar always shows
   // a shareable link for the current page (normalizes legacy "#dashboard").
   useEffect(() => {
-    if (selectedUserId || selectedHubId || selectedRoleContent || selectedShippingModeId || selectedUnitId || selectedCategoryId || selectedProductId || selectedOrderId || selectedCommissionId || selectedGstId || selectedOfferId || selectedCouponId) return;
+    if (selectedUserId || selectedHubId || selectedRoleContent || selectedShippingModeId || selectedUnitId || selectedCategoryId || selectedProductId || selectedOrderId || selectedReturnId || selectedCommissionId || selectedGstId || selectedOfferId || selectedCouponId) return;
     if (!activeMenuId) return;
     if (viewingMenuId && viewingMenuId !== activeMenuId && canAccessMenu(viewingMenuId, activeRole)) {
       return;
@@ -764,6 +794,7 @@ export default function DashboardPage({
     selectedCategoryId,
     selectedProductId,
     selectedOrderId,
+    selectedReturnId,
     selectedCommissionId,
     selectedGstId,
     selectedOfferId,
@@ -1195,6 +1226,7 @@ export default function DashboardPage({
                           setSelectedCategoryId(null);
                           setSelectedProductId(null);
                           setSelectedOrderId(null);
+                          setSelectedReturnId(null);
                           setSelectedCommissionId(null);
                           setSelectedGstId(null);
                           setSelectedOfferId(null);
@@ -2986,6 +3018,43 @@ export default function DashboardPage({
           !selectedCategoryId &&
           !selectedProductId &&
           !selectedOrderId &&
+          !selectedReturnId &&
+          activeMenuId === 'returns' && (
+            <AdminReturnsPage
+              onOpenReturn={(id) => {
+                setSelectedReturnId(id);
+                onNavigate?.(`admin-return/${id}`);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedProductId &&
+          !selectedOrderId &&
+          selectedReturnId && (
+            <AdminReturnDetailsPage
+              returnId={selectedReturnId}
+              onBack={() => {
+                setSelectedReturnId(null);
+                onNavigate?.('dashboard/returns', true);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedProductId &&
+          !selectedOrderId &&
+          !selectedReturnId &&
           activeMenuId === 'payment_gateways' && <PaymentGatewaysPage />}
 
         {!selectedUserId &&
