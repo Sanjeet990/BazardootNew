@@ -477,6 +477,7 @@ const getStorefrontHomepage = async (req, res) => {
           district: homepage.district,
           status: homepage.status,
           isActive: homepage.isActive,
+          dynamicBackground: homepage.dynamicBackground || '',
           widgets: hydratedWidgets,
         },
       });
@@ -591,6 +592,7 @@ const getStorefrontHomepage = async (req, res) => {
         scope: matched.scope,
         state: matched.state,
         district: matched.district,
+        dynamicBackground: matched.dynamicBackground || '',
         widgets: hydratedWidgets,
       },
     });
@@ -882,6 +884,7 @@ const createHomepage = async (req, res) => {
     const district = scope === 'district' ? String(req.body.district || '').trim() : '';
     const isActive = req.body.isActive !== undefined ? Boolean(req.body.isActive) : true;
     const widgets = sanitizeWidgets(req.body.draftWidgets || req.body.widgets || []);
+    const dynamicBackground = String(req.body.dynamicBackground || '').trim().slice(0, 80);
 
     if (!title) {
       return res.status(400).json({ success: false, message: 'Homepage title is required.' });
@@ -911,6 +914,7 @@ const createHomepage = async (req, res) => {
       draftWidgets: widgets,
       publishedWidgets: autoApprove ? widgets : [],
       publishedAt: autoApprove ? now : null,
+      dynamicBackground,
     });
 
     if (!autoApprove) {
@@ -961,6 +965,10 @@ const updateHomepage = async (req, res) => {
       req.body.draftWidgets !== undefined || req.body.widgets !== undefined
         ? sanitizeWidgets(req.body.draftWidgets || req.body.widgets || [])
         : homepage.draftWidgets;
+    const dynamicBackground =
+      req.body.dynamicBackground !== undefined
+        ? String(req.body.dynamicBackground || '').trim().slice(0, 80)
+        : homepage.dynamicBackground || '';
 
     if (!title) {
       return res.status(400).json({ success: false, message: 'Homepage title is required.' });
@@ -980,6 +988,7 @@ const updateHomepage = async (req, res) => {
     homepage.district = district;
     homepage.isActive = isActive;
     homepage.draftWidgets = widgets;
+    homepage.dynamicBackground = dynamicBackground;
     homepage.updatedBy = req.user._id;
 
     if (autoApprove) {

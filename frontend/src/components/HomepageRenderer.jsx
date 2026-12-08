@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import apiClient from '../utils/apiClient';
 import { useDeliveryLocation } from '../atoms/locationAtom';
+import DynamicHomepageBackground from './homepageBackgrounds/DynamicHomepageBackground';
 
 function parseInlineCss(cssText = '') {
   if (!cssText || typeof cssText !== 'string') return {};
@@ -321,7 +322,11 @@ export default function HomepageRenderer({
   const widgets = Array.isArray(homepage.widgets) ? homepage.widgets : [];
 
   return (
-    <div className="space-y-4 md:space-y-6">
+    <div className="relative">
+      {homepage.dynamicBackground && (
+        <DynamicHomepageBackground backgroundKey={homepage.dynamicBackground} variant="full" />
+      )}
+      <div className="relative z-10 space-y-4 md:space-y-6">
       {/* Preview Banner */}
       {previewHomepageId && (
         <div className="mx-3 md:mx-0 p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 flex flex-wrap items-center justify-between gap-3 shadow-xs">
@@ -533,6 +538,8 @@ export default function HomepageRenderer({
           return null;
         })
       )}
+
+      </div>
     </div>
   );
 }

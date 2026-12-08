@@ -457,7 +457,7 @@ async function resolveAndValidateReferences(req, body, existingProduct = null) {
 exports.getStorefrontCategories = async (req, res) => {
   try {
     const categories = await Category.find({ isActive: true })
-      .select('name description coverImage icon')
+      .select('name description coverImage icon parents')
       .sort({ createdAt: 1 })
       .lean();
     return res.status(200).json({ status: 'success', data: categories });

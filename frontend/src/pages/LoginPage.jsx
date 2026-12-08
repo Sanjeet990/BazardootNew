@@ -87,12 +87,20 @@ export default function LoginPage({ onBackToHome, onLoginSuccess, onNavigate }) 
   };
 
   useEffect(() => {
-    setPageMeta({
-      title: 'Bazardoot - Sign In',
-      description: 'Sign in to your Bazardoot account with Password, Mobile/Email OTP or Google.',
-      keywords: 'bazardoot, login, sign in, otp, authentication'
-    });
-  }, []);
+    if (user) {
+      setPageMeta({
+        title: 'Bazardoot - My Account',
+        description: 'Manage your Bazardoot account, orders, addresses, and support.',
+        keywords: 'bazardoot, my account, profile, orders, addresses'
+      });
+    } else {
+      setPageMeta({
+        title: 'Bazardoot - Sign In',
+        description: 'Sign in to your Bazardoot account with Password, Mobile/Email OTP or Google.',
+        keywords: 'bazardoot, login, sign in, otp, authentication'
+      });
+    }
+  }, [user]);
 
   // Countdown timer for OTP resend
   useEffect(() => {

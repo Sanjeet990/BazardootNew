@@ -97,6 +97,11 @@ const HomepageSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    dynamicBackground: {
+      type: String,
+      trim: true,
+      default: '',
+    },
   },
   {
     timestamps: true,

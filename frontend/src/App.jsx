@@ -39,6 +39,7 @@ import { useNotificationSync } from './atoms/notificationAtom';
 import { useDeliveryLocation } from './atoms/locationAtom';
 import { useCart } from './atoms/cartAtom';
 import DeliveryLocationModal, { resolveCoordinatesToLocation } from './components/DeliveryLocationModal';
+import CategorySidebar from './components/CategorySidebar';
 import ThemeToggleFAB from './components/ThemeToggleFAB';
 import GoogleTranslateProvider from './components/GoogleTranslateProvider';
 import RoleSwitcherDropdown from './components/RoleSwitcherDropdown';
@@ -378,6 +379,7 @@ function AppContent() {
   const { location: deliveryLocation, setLocation: setDeliveryLocation } = useDeliveryLocation();
   const { totalCount: cartCount } = useCart();
   const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [categorySidebarOpen, setCategorySidebarOpen] = useState(false);
   const [headerSearch, setHeaderSearch] = useState('');
   const [locationAttempted, setLocationAttempted] = useState(false);
   const { toggleMobileSidebar } = useMobileSidebar();
@@ -810,8 +812,20 @@ function AppContent() {
 
         {/* Dynamic Header Menu Sub-Bar */}
         <div className="border-t border-slate-200/70 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/60">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <nav className="flex items-center gap-1 lg:gap-1.5 h-9 text-xs font-medium overflow-x-auto no-scrollbar">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-2.5 h-9">
+            {!isDashboardRouteView && (
+              <button
+                type="button"
+                onClick={() => setCategorySidebarOpen(true)}
+                aria-label="Open categories menu"
+                title="Browse Categories"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors shrink-0 border-r border-slate-200/80 dark:border-slate-800 pr-3"
+              >
+                <Menu className="w-4 h-4" />
+                <span>All</span>
+              </button>
+            )}
+            <nav className="flex items-center gap-1 lg:gap-1.5 flex-1 min-w-0 text-xs font-medium overflow-x-auto no-scrollbar">
               {Array.isArray(headerMenu?.items) && headerMenu.items.length > 0 ? (
                 headerMenu.items.map((item) => {
                   const cleanTarget = String(item.target || '').replace(/^#/, '');
@@ -870,11 +884,20 @@ function AppContent() {
       <header className="md:hidden sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 safe-top transition-colors">
         <div className="px-3 h-12 flex items-center justify-between gap-2">
           <div className="flex items-center space-x-2 min-w-0">
-            {isDashboardRouteView && (
+            {isDashboardRouteView ? (
               <button
                 type="button"
                 onClick={toggleMobileSidebar}
                 aria-label="Open Dashboard Menu"
+                className="w-10 h-10 -ml-1.5 rounded-xl flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 native-tap shrink-0"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setCategorySidebarOpen(true)}
+                aria-label="Open Categories Menu"
                 className="w-10 h-10 -ml-1.5 rounded-xl flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 native-tap shrink-0"
               >
                 <Menu className="w-5 h-5" />
@@ -1279,6 +1302,17 @@ function AppContent() {
           setLocationModalOpen(false);
         }}
         onClose={() => setLocationModalOpen(false)}
+      />
+
+      {/* Root-Level Categories Left Sidebar (Frontsite customer portal only) */}
+      <CategorySidebar
+        isOpen={!isDashboardRouteView && categorySidebarOpen}
+        onClose={() => setCategorySidebarOpen(false)}
+        activeCategoryId={routeInfo.categoryId || ''}
+        onSelectCategory={(categoryId) => {
+          setCategorySidebarOpen(false);
+          navigateTo(categoryId ? `catalog/${categoryId}` : 'categories');
+        }}
       />
 
       {/* Global Toast Container matching active theme */}

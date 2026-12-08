@@ -25,6 +25,8 @@ import {
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 import MediaImagePicker from '../components/MediaImagePicker';
+import { HOMEPAGE_BACKGROUNDS } from '../utils/homepageBackgrounds';
+import DynamicHomepageBackground from '../components/homepageBackgrounds/DynamicHomepageBackground';
 
 const WIDGET_TYPES = [
   { type: 'text', label: 'Text', icon: Type, desc: 'Styled text block with custom font, color & CSS' },
@@ -492,6 +494,7 @@ export default function HomepageFormPage({ homepage, onBack, onSaved, onPreview 
   const [stateName, setStateName] = useState(homepage?.state || '');
   const [districtName, setDistrictName] = useState(homepage?.district || '');
   const [isActive, setIsActive] = useState(homepage?.isActive ?? true);
+  const [dynamicBackground, setDynamicBackground] = useState(homepage?.dynamicBackground || '');
   const [widgets, setWidgets] = useState([]);
   const [itemsCache, setItemsCache] = useState(() => new Map());
 
@@ -529,6 +532,7 @@ export default function HomepageFormPage({ homepage, onBack, onSaved, onPreview 
             setStateName(doc.state || '');
             setDistrictName(doc.district || '');
             setIsActive(doc.isActive ?? true);
+            setDynamicBackground(doc.dynamicBackground || '');
             const loadedWidgets = doc.draftWidgets || [];
             setWidgets(loadedWidgets);
 
@@ -707,6 +711,7 @@ export default function HomepageFormPage({ homepage, onBack, onSaved, onPreview 
         state: scope === 'global' ? '' : stateName.trim(),
         district: scope === 'district' ? districtName.trim() : '',
         isActive,
+        dynamicBackground: dynamicBackground || '',
         draftWidgets: widgets.map(({ id, type, config }) => ({ id, type, config })),
       };
 
@@ -953,6 +958,58 @@ export default function HomepageFormPage({ homepage, onBack, onSaved, onPreview 
               }`}
             />
           </button>
+        </div>
+      </div>
+
+      {/* Dynamic Festival Background */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-6 space-y-4 shadow-xs">
+        <div>
+          <h3 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">
+            Dynamic Festival Background
+          </h3>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+            Optional animated background rendered below homepage widgets on the storefront. Choose a festival theme.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+          <div className="space-y-1.5">
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+              Background Theme
+            </label>
+            <select
+              value={dynamicBackground}
+              onChange={(e) => setDynamicBackground(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+            >
+              <option value="">None (No dynamic background)</option>
+              {HOMEPAGE_BACKGROUNDS.map((bg) => (
+                <option key={bg.key} value={bg.key}>
+                  {bg.emoji} {bg.label}
+                </option>
+              ))}
+            </select>
+            {dynamicBackground && (
+              <button
+                type="button"
+                onClick={() => setDynamicBackground('')}
+                className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline"
+              >
+                Remove background
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <p className="block text-xs font-bold text-slate-700 dark:text-slate-300">Preview</p>
+            {dynamicBackground ? (
+              <DynamicHomepageBackground backgroundKey={dynamicBackground} />
+            ) : (
+              <div className="h-32 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 flex items-center justify-center text-xs text-slate-400 dark:text-slate-500">
+                Select a background to preview
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
