@@ -138,6 +138,27 @@ const MENU_SCHEMA = [
         roles: ['super_admin', 'admin'],
         breadcrumb: ['Dashboard', 'Site Management', 'About Us'],
       },
+      {
+        id: 'privacy_policy',
+        label: 'Privacy Policy',
+        icon: Lock,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Site Management', 'Privacy Policy'],
+      },
+      {
+        id: 'return_policy',
+        label: 'Return Policy',
+        icon: RefreshCw,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Site Management', 'Return Policy'],
+      },
+      {
+        id: 'refund_policy',
+        label: 'Refund Policy',
+        icon: DollarSign,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Site Management', 'Refund Policy'],
+      },
     ],
   },
   {
@@ -2284,11 +2305,22 @@ export default function DashboardPage({
         )}
 
         {/* ======================================================== */}
-        {/* CONTENT VIEW 5: SITE MANAGEMENT - ABOUT US                */}
+        {/* CONTENT VIEW 5: SITE MANAGEMENT - ABOUT US & POLICIES     */}
         {/* ======================================================== */}
-        {!selectedUserId && !selectedRoleContent && activeMenuId === 'about_us' && (
-          <AboutUsEditor />
-        )}
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          ['about_us', 'privacy_policy', 'return_policy', 'refund_policy'].includes(activeMenuId) && (
+            <AboutUsEditor
+              pageKey={
+                {
+                  about_us: 'aboutUs',
+                  privacy_policy: 'privacyPolicy',
+                  return_policy: 'returnPolicy',
+                  refund_policy: 'refundPolicy',
+                }[activeMenuId]
+              }
+            />
+          )}
 
         {/* ======================================================== */}
         {/* CONTENT VIEW 6: SUPPORT - FAQS, VIDEOS & TICKETS         */}
@@ -2638,6 +2670,9 @@ export default function DashboardPage({
           activeMenuId !== 'overview' &&
           activeMenuId !== 'contact_details' &&
           activeMenuId !== 'about_us' &&
+          activeMenuId !== 'privacy_policy' &&
+          activeMenuId !== 'return_policy' &&
+          activeMenuId !== 'refund_policy' &&
           activeMenuId !== 'support_faqs' &&
           activeMenuId !== 'support_videos' &&
           activeMenuId !== 'support_tickets' &&

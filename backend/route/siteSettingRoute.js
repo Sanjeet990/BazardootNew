@@ -21,4 +21,25 @@ router.put(
   siteSettingController.updateAboutUs
 );
 
+router.put(
+  '/privacy-policy',
+  protect,
+  restrictTo('super_admin', 'admin'),
+  siteSettingController.updatePrivacyPolicy
+);
+
+router.put(
+  '/return-policy',
+  protect,
+  restrictTo('super_admin', 'admin'),
+  siteSettingController.updateReturnPolicy
+);
+
+router.put(
+  '/refund-policy',
+  protect,
+  restrictTo('super_admin', 'admin'),
+  siteSettingController.updateRefundPolicy
+);
+
 module.exports = router;

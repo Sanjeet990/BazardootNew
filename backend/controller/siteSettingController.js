@@ -73,34 +73,58 @@ exports.updateContactDetails = async (req, res) => {
 };
 
 /**
+ * Helper to update a rich-text site page section (About Us, Privacy Policy, Return Policy, Refund Policy)
+ */
+function createPageUpdater(fieldKey, label) {
+  return async (req, res) => {
+    try {
+      const { title, content } = req.body;
+      const settings = await getOrCreateSettings();
+      const current = settings[fieldKey] || {};
+
+      settings[fieldKey] = {
+        title: title !== undefined ? String(title).trim() : current.title,
+        content: content !== undefined ? String(content) : current.content,
+        updatedAt: new Date(),
+      };
+
+      await settings.save();
+
+      return res.status(200).json({
+        status: 'success',
+        message: `${label} drafted and saved successfully.`,
+        data: settings[fieldKey],
+      });
+    } catch (error) {
+      console.error(`update ${fieldKey} Error:`, error);
+      return res.status(500).json({
+        status: 'error',
+        message: `Failed to update ${label} content.`,
+      });
+    }
+  };
+}
+
+/**
  * PUT /api/site-settings/about
  * Restricted to Super Admin & Admin
- * Updates "About Us" title and rich text HTML content
  */
-exports.updateAboutUs = async (req, res) => {
-  try {
-    const { title, content } = req.body;
+exports.updateAboutUs = createPageUpdater('aboutUs', 'About Us');
 
-    const settings = await getOrCreateSettings();
+/**
+ * PUT /api/site-settings/privacy-policy
+ * Restricted to Super Admin & Admin
+ */
+exports.updatePrivacyPolicy = createPageUpdater('privacyPolicy', 'Privacy Policy');
 
-    settings.aboutUs = {
-      title: title !== undefined ? String(title).trim() : settings.aboutUs.title,
-      content: content !== undefined ? String(content) : settings.aboutUs.content,
-      updatedAt: new Date(),
-    };
+/**
+ * PUT /api/site-settings/return-policy
+ * Restricted to Super Admin & Admin
+ */
+exports.updateReturnPolicy = createPageUpdater('returnPolicy', 'Return Policy');
 
-    await settings.save();
-
-    return res.status(200).json({
-      status: 'success',
-      message: 'About Us drafted and saved successfully.',
-      data: settings.aboutUs,
-    });
-  } catch (error) {
-    console.error('updateAboutUs Error:', error);
-    return res.status(500).json({
-      status: 'error',
-      message: 'Failed to update About Us content.',
-    });
-  }
-};
+/**
+ * PUT /api/site-settings/refund-policy
+ * Restricted to Super Admin & Admin
+ */
+exports.updateRefundPolicy = createPageUpdater('refundPolicy', 'Refund Policy');

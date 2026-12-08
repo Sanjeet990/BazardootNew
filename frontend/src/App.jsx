@@ -18,7 +18,19 @@ import {
   LayoutDashboard,
   Menu,
   Sun,
-  Moon
+  Moon,
+  MapPin,
+  Sparkles,
+  Zap,
+  Tag,
+  Truck,
+  Headphones,
+  Info,
+  PhoneCall,
+  ChevronDown,
+  Star,
+  Flame,
+  Package
 } from 'lucide-react';
 import { useTheme } from './atoms/themeAtom';
 import { useAuth } from './atoms/authAtom';
@@ -59,7 +71,23 @@ function AppContent() {
       const parts = hash.split('/');
       return { tab: 'role-videos', userId: null, roleId: parts[1] || '', hubId: null };
     }
-    if (['home', 'categories', 'cart', 'profile', 'login', 'dashboard', 'notifications', 'contact', 'about', 'banned'].includes(hash)) {
+    if (
+      [
+        'home',
+        'categories',
+        'cart',
+        'profile',
+        'login',
+        'dashboard',
+        'notifications',
+        'contact',
+        'about',
+        'privacy-policy',
+        'return-policy',
+        'refund-policy',
+        'banned',
+      ].includes(hash)
+    ) {
       return { tab: hash, userId: null, roleId: null, hubId: null };
     }
     return { tab: 'home', userId: null, roleId: null, hubId: null };
@@ -170,6 +198,9 @@ function AppContent() {
       dashboard: 'Operations Dashboard',
       contact: 'Contact Us',
       about: 'About Us',
+      'privacy-policy': 'Privacy Policy',
+      'return-policy': 'Return Policy',
+      'refund-policy': 'Refund Policy',
       banned: 'Account Suspended',
     };
     setPageMeta({
@@ -368,37 +399,28 @@ function AppContent() {
       {/* ======================================================== */}
       {/* 2. MOBILE APP HEADER (Visible only on mobile < md)       */}
       {/* ======================================================== */}
-      <header className="md:hidden sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 pt-2.5 pb-2.5 safe-top transition-colors">
-        <div className={`flex items-center justify-between gap-2 ${isDashboardRouteView ? '' : 'mb-2'}`}>
+      <header className="md:hidden sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 safe-top transition-colors">
+        <div className="px-3 h-12 flex items-center justify-between gap-2">
           <div className="flex items-center space-x-2 min-w-0">
             {isDashboardRouteView && (
               <button
                 type="button"
                 onClick={toggleMobileSidebar}
                 aria-label="Open Dashboard Menu"
-                className="w-10 h-10 -ml-1 rounded-xl flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all shrink-0"
+                className="w-10 h-10 -ml-1.5 rounded-xl flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 native-tap shrink-0"
               >
                 <Menu className="w-5 h-5" />
               </button>
             )}
             <div
               onClick={() => navigateTo('home')}
-              className="flex items-center space-x-2 cursor-pointer shrink-0"
+              className="flex items-center cursor-pointer shrink-0 native-tap"
             >
-              <img src="/bazardootlogo.svg" alt="Bazardoot" className="h-7 w-auto object-contain" />
+              <img src="/bazardootlogo.svg" alt="Bazardoot" className="h-6 w-auto object-contain" />
             </div>
           </div>
 
           <div className="flex items-center space-x-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-              className="w-9 h-9 rounded-full flex items-center justify-center text-slate-600 dark:text-amber-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all"
-            >
-              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
             <NotificationBell onNavigate={navigateTo} compact />
             {isDashboardRouteView && (
               <RoleSwitcherDropdown
@@ -407,36 +429,67 @@ function AppContent() {
                 onSwitchRole={handleHeaderRoleSwitch}
               />
             )}
-            {user && (
+            {user ? (
               <button
                 onClick={() => navigateTo('profile')}
                 type="button"
-                className="w-8 h-8 rounded-xl bg-sky-600 text-white flex items-center justify-center text-xs font-bold shrink-0"
+                aria-label="Account profile"
+                className="w-8 h-8 rounded-full bg-sky-600 text-white flex items-center justify-center text-xs font-bold shrink-0 native-tap shadow-sm"
               >
                 {user.name?.charAt(0).toUpperCase()}
+              </button>
+            ) : (
+              <button
+                onClick={() => navigateTo('login')}
+                type="button"
+                className="px-2.5 py-1.5 rounded-lg bg-sky-600 text-white text-[11px] font-semibold native-tap"
+              >
+                Sign In
               </button>
             )}
           </div>
         </div>
 
-        {/* Mobile Search Input (Retail Storefront only) */}
+        {/* Mobile Search Input + Location Strip (Retail Storefront only) */}
         {!isDashboardRouteView && (
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              readOnly
-              placeholder="Search products, brands and categories..."
-              className="w-full bg-slate-100 dark:bg-slate-800 text-sm text-slate-700 dark:text-slate-200 pl-9 pr-4 py-2 rounded-xl border border-transparent focus:outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500"
-            />
-          </div>
+          <>
+            <div className="px-3 pb-2">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  readOnly
+                  placeholder="Search Bazardoot products, brands..."
+                  className="w-full h-9 bg-slate-100 dark:bg-slate-800 text-[13px] text-slate-800 dark:text-slate-200 pl-9 pr-4 rounded-lg border border-slate-200/70 dark:border-slate-700/70 focus:outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                />
+              </div>
+            </div>
+            <div className="px-3 py-1.5 bg-sky-50/90 dark:bg-slate-800/80 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-700 dark:text-slate-300">
+              <div className="flex items-center space-x-1.5 min-w-0">
+                <MapPin className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                <span className="truncate font-medium">
+                  {user ? `Deliver to ${user.name.split(' ')[0]} • Select location` : 'Delivering across India • Select location'}
+                </span>
+                <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
+              </div>
+              <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                Express
+              </span>
+            </div>
+          </>
         )}
       </header>
 
       {/* ======================================================== */}
       {/* 3. MAIN CONTENT AREA (Responsive Container)              */}
       {/* ======================================================== */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8 space-y-6 pb-24 md:pb-8">
+      <main
+        className={`flex-1 max-w-7xl w-full mx-auto pb-24 md:pb-8 ${
+          !isDashboardRouteView && ['home', 'categories', 'cart'].includes(activeTab)
+            ? 'px-0 md:px-6 lg:px-8 py-0 md:py-6 lg:py-8 space-y-2 md:space-y-6'
+            : 'px-3 sm:px-6 lg:px-8 py-3 sm:py-6 lg:py-8 space-y-4 md:space-y-6'
+        }`}
+      >
         
         {/* Render Active View: Banned, Contact, About, Dashboard, Login, or Retail Home */}
         {isBanned || activeTab === 'banned' ? (
@@ -470,152 +523,348 @@ function AppContent() {
           <NotificationsPage onNavigate={navigateTo} />
         ) : activeTab === 'contact' ? (
           <ContactUsPage onBackToHome={() => navigateTo('home')} />
-        ) : activeTab === 'about' ? (
-          <AboutUsPage onBackToHome={() => navigateTo('home')} />
+        ) : ['about', 'privacy-policy', 'return-policy', 'refund-policy'].includes(activeTab) ? (
+          <AboutUsPage
+            pageKey={
+              {
+                about: 'aboutUs',
+                'privacy-policy': 'privacyPolicy',
+                'return-policy': 'returnPolicy',
+                'refund-policy': 'refundPolicy',
+              }[activeTab]
+            }
+            onBackToHome={() => navigateTo('home')}
+          />
         ) : activeTab === 'profile' || activeTab === 'login' ? (
           <LoginPage
             onBackToHome={() => navigateTo('home')}
             onLoginSuccess={handleLoginSuccess}
           />
         ) : (
-          <>
-            {/* Responsive Hero / Welcome Banner */}
-            <div className="rounded-3xl p-6 sm:p-8 lg:p-10 bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 text-white shadow-xl relative overflow-hidden">
-              <div className="relative z-10 max-w-2xl space-y-3">
-                <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-white/10 text-xs font-semibold text-sky-300 backdrop-blur-sm border border-white/10">
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>Responsive Web & Native Mobile Ready</span>
-                </div>
-                
-                <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-tight">
-                  Welcome to Bazardoot
-                </h2>
-                
-                <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-                  Full-featured ecommerce web application configured for Desktop, Tablet, and native mobile screens with multi-tier role hierarchy (SPM, DPM, Franchise, Seller) and secure multi-method authentication.
-                </p>
-
-                {/* Quick Action Button */}
-                <div className="pt-2">
-                  <button
-                    onClick={() => navigateTo(user ? 'profile' : 'login')}
-                    className="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-semibold text-xs transition-all shadow-md"
-                  >
-                    <KeyRound className="w-4 h-4" />
-                    <span>{user ? 'View Account Details' : 'Sign In with Password / OTP / Google'}</span>
-                  </button>
-                </div>
+          <div className="space-y-2 md:space-y-6">
+            {/* 1. Horizontal Quick-Category Strip (Native App Style) */}
+            <section className="bg-white dark:bg-slate-900 md:rounded-2xl md:border md:border-slate-200 md:dark:border-slate-800 py-3 px-3 md:px-5">
+              <div className="flex items-center justify-between gap-3 overflow-x-auto no-scrollbar snap-x">
+                {[
+                  { id: 'deals', label: 'Top Deals', icon: Flame, color: 'bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400' },
+                  { id: 'groceries', label: 'Fresh Mart', icon: ShoppingBag, color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400' },
+                  { id: 'electronics', label: 'Electronics', icon: Smartphone, color: 'bg-sky-50 text-sky-600 dark:bg-sky-950/50 dark:text-sky-400' },
+                  { id: 'fashion', label: 'Fashion', icon: Sparkles, color: 'bg-violet-50 text-violet-600 dark:bg-violet-950/50 dark:text-violet-400' },
+                  { id: 'express', label: 'Express', icon: Zap, color: 'bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400' },
+                  { id: 'delivery', label: 'Local Hub', icon: Truck, color: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-400' },
+                  { id: 'offers', label: 'Coupons', icon: Tag, color: 'bg-teal-50 text-teal-600 dark:bg-teal-950/50 dark:text-teal-400' },
+                  { id: 'orders', label: 'Orders', icon: Package, color: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' },
+                ].map((cat) => {
+                  const CatIcon = cat.icon;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => navigateTo('categories')}
+                      className="flex flex-col items-center shrink-0 w-[62px] md:w-auto md:flex-1 snap-start native-tap group"
+                    >
+                      <div className={`w-12 h-12 md:w-11 md:h-11 rounded-2xl ${cat.color} flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform`}>
+                        <CatIcon className="w-5 h-5 stroke-[2]" />
+                      </div>
+                      <span className="mt-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-300 truncate max-w-full">
+                        {cat.label}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
+            </section>
 
-              {/* Decorative Background Glows */}
-              <div className="absolute right-0 top-0 -mr-20 -mt-20 w-80 h-80 rounded-full bg-sky-500/10 blur-3xl pointer-events-none" />
-              <div className="absolute right-40 bottom-0 -mb-20 w-64 h-64 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none" />
-            </div>
+            {/* 2. Compact Native Hero Carousel (Mobile) / Banner (Desktop) */}
+            <section className="px-3 md:px-0">
+              <div className="flex md:block gap-2.5 overflow-x-auto no-scrollbar snap-x snap-mandatory">
+                <div className="snap-center shrink-0 w-[92%] md:w-full rounded-xl md:rounded-3xl p-4 sm:p-8 lg:p-10 bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 text-white shadow-md md:shadow-xl relative overflow-hidden">
+                  <div className="relative z-10 max-w-2xl space-y-2 md:space-y-3">
+                    <div className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 md:px-3 md:py-1 rounded-full bg-white/10 text-[10px] md:text-xs font-semibold text-sky-300 backdrop-blur-sm border border-white/10">
+                      <Zap className="w-3 h-3 md:w-3.5 md:h-3.5" />
+                      <span>Fast Local Delivery • Bazardoot</span>
+                    </div>
 
-            {/* System & Architecture Status Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              
-              {/* Express API Card */}
-              <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors flex flex-col justify-between">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/60 flex items-center justify-center text-sky-600 dark:text-sky-400">
-                    <Server className="w-5 h-5" />
+                    <h2 className="text-[18px] sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-snug md:leading-tight">
+                      Shop Smarter, Delivered Faster
+                    </h2>
+
+                    <p className="text-[12px] sm:text-base text-slate-300 leading-snug md:leading-relaxed line-clamp-2 md:line-clamp-none">
+                      Multi-tier hyperlocal commerce connecting nearby franchises, verified sellers, and express delivery right to your doorstep.
+                    </p>
+
+                    <div className="pt-1 md:pt-2 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigateTo(user ? 'profile' : 'login')}
+                        className="inline-flex items-center space-x-1.5 px-3.5 py-2 md:px-5 md:py-2.5 rounded-lg md:rounded-xl bg-sky-500 hover:bg-sky-400 text-white font-semibold text-[12px] md:text-xs native-tap shadow-md"
+                      >
+                        <KeyRound className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                        <span>{user ? 'My Account' : 'Sign In / Join Free'}</span>
+                      </button>
+                      {isManagementActive && (
+                        <button
+                          type="button"
+                          onClick={() => navigateTo('dashboard')}
+                          className="inline-flex items-center space-x-1.5 px-3.5 py-2 md:px-5 md:py-2.5 rounded-lg md:rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-[12px] md:text-xs native-tap border border-white/15"
+                        >
+                          <LayoutDashboard className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                          <span>Operations</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  {apiStatus.loading ? (
-                    <span className="text-xs font-semibold text-slate-400 animate-pulse">Checking...</span>
-                  ) : apiStatus.online ? (
-                    <span className="inline-flex items-center text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">
-                      <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Port 5000
+
+                  {/* Decorative Background Glows */}
+                  <div className="absolute right-0 top-0 -mr-16 -mt-16 w-56 md:w-80 h-56 md:h-80 rounded-full bg-sky-500/15 blur-3xl pointer-events-none" />
+                  <div className="absolute right-24 bottom-0 -mb-16 w-44 md:w-64 h-44 md:h-64 rounded-full bg-indigo-500/15 blur-3xl pointer-events-none" />
+                </div>
+
+                {/* Secondary Mobile Promo Slide */}
+                <div className="md:hidden snap-center shrink-0 w-[85%] rounded-xl p-4 bg-gradient-to-br from-sky-600 to-indigo-700 text-white shadow-md relative overflow-hidden flex flex-col justify-between">
+                  <div className="space-y-1.5">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-semibold">
+                      HYPERLOCAL NETWORK
                     </span>
-                  ) : (
-                    <span className="inline-flex items-center text-xs font-semibold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md">
-                      <AlertCircle className="w-3.5 h-3.5 mr-1" /> Disconnected
+                    <h3 className="text-[17px] font-extrabold leading-snug">
+                      Become a Verified Seller or Franchise
+                    </h3>
+                    <p className="text-[12px] text-sky-100 leading-snug line-clamp-2">
+                      Manage inventory, regional hubs, and instant payouts from one app.
+                    </p>
+                  </div>
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('contact')}
+                      className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-lg bg-white text-sky-700 font-bold text-[11px] native-tap"
+                    >
+                      <span>Partner With Us</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* 3. Native Storefront Highlights Grid (2-col dense on mobile, 4-col on desktop) */}
+            <section className="bg-white dark:bg-slate-900 md:rounded-2xl md:border md:border-slate-200 md:dark:border-slate-800 px-3 py-3.5 md:p-5">
+              <div className="flex items-center justify-between mb-2.5 md:mb-4">
+                <div>
+                  <h3 className="text-[15px] md:text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                    Featured Collections
+                  </h3>
+                  <p className="text-[11px] md:text-xs text-slate-500 dark:text-slate-400">
+                    Curated picks from local hubs
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('categories')}
+                  className="text-[12px] font-semibold text-sky-600 dark:text-sky-400 inline-flex items-center native-tap"
+                >
+                  <span>See all</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 md:gap-4">
+                {[
+                  { title: 'Daily Essentials & Groceries', tag: 'Up to 35% Off', price: '₹49', rating: '4.8', bg: 'from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30', icon: ShoppingBag, iconColor: 'text-emerald-600 dark:text-emerald-400' },
+                  { title: 'Smartphones & Accessories', tag: 'Top Rated', price: '₹799', rating: '4.7', bg: 'from-sky-50 to-indigo-50 dark:from-sky-950/40 dark:to-indigo-950/30', icon: Smartphone, iconColor: 'text-sky-600 dark:text-sky-400' },
+                  { title: 'Home, Kitchen & Appliances', tag: 'Best Seller', price: '₹299', rating: '4.6', bg: 'from-amber-50 to-orange-50 dark:from-amber-950/40 dark:to-orange-950/30', icon: Home, iconColor: 'text-amber-600 dark:text-amber-400' },
+                  { title: 'Fashion & Lifestyle Picks', tag: 'New Arrivals', price: '₹399', rating: '4.9', bg: 'from-violet-50 to-fuchsia-50 dark:from-violet-950/40 dark:to-fuchsia-950/30', icon: Sparkles, iconColor: 'text-violet-600 dark:text-violet-400' },
+                ].map((item, idx) => {
+                  const ItemIcon = item.icon;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => navigateTo('categories')}
+                      className="text-left rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-2 md:p-3 flex flex-col justify-between native-tap hover:border-sky-300 dark:hover:border-sky-800 transition-colors"
+                    >
+                      <div className={`w-full h-24 md:h-28 rounded-lg bg-gradient-to-br ${item.bg} flex items-center justify-center relative mb-2`}>
+                        <ItemIcon className={`w-8 h-8 md:w-10 md:h-10 ${item.iconColor}`} />
+                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-600 text-white">
+                          {item.tag}
+                        </span>
+                      </div>
+                      <div>
+                        <h4 className="text-[13px] md:text-sm font-semibold text-slate-900 dark:text-white leading-snug line-clamp-2">
+                          {item.title}
+                        </h4>
+                        <div className="mt-1.5 flex items-center justify-between">
+                          <span className="text-[14px] md:text-base font-extrabold text-slate-900 dark:text-white">
+                            From {item.price}
+                          </span>
+                          <span className="inline-flex items-center space-x-0.5 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
+                            <span>{item.rating}</span>
+                            <Star className="w-2.5 h-2.5 fill-current" />
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* 4. System & Architecture Status Grid (Compact 2x2 on mobile, 4-col on desktop) */}
+            <section className="px-3 md:px-0">
+              <div className="flex items-center justify-between mb-2 md:mb-3">
+                <h3 className="text-[13px] md:text-sm font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Platform Status
+                </h3>
+              </div>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 md:gap-4">
+                {/* Express API Card */}
+                <div className="bg-white dark:bg-slate-900 rounded-xl md:rounded-2xl p-3 md:p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs transition-colors flex flex-col justify-between">
+                  <div className="flex items-center justify-between mb-2 md:mb-3 gap-1">
+                    <div className="w-8 h-8 md:w-10 md:h-10 rounded-lg md:rounded-xl bg-sky-50 dark:bg-sky-950/60 flex items-center justify-center text-sky-600 dark:text-sky-400 shrink-0">
+                      <Server className="w-4 h-4 md:w-5 md:h-5" />
+                    </div>
+                    {apiStatus.loading ? (
+                      <span className="text-[10px] md:text-xs font-semibold text-slate-400 animate-pulse">Checking...</span>
+                    ) : apiStatus.online ? (
+                      <span className="inline-flex items-center text-[10px] md:text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 md:px-2 py-0.5 rounded-md">
+                        <CheckCircle2 className="w-3 h-3 mr-0.5 md:mr-1" /> 5000
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center text-[10px] md:text-xs font-semibold text-amber-600 bg-amber-50 px-1.5 md:px-2 py-0.5 rounded-md">
+                        <AlertCircle className="w-3 h-3 mr-0.5 md:mr-1" /> Offline
+                      </span>
+                    )}
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-slate-900 dark:text-white text-[12px] md:text-sm">Express API</h4>
+                    <p className="text-[11px] md:text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">Auth & REST Server</p>
+                  </div>
+                </div>
+
+                {/* MongoDB Card */}
+                <div className="bg-white dark:bg-slate-900 rounded-xl md:rounded-2xl p-3 md:p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs transition-colors flex flex-col justify-between">
+                  <div className="flex items-center justify-between mb-2 md:mb-3 gap-1">
+                    <div className="w-8 h-8 md:w-10 md:h-10 rounded-lg md:rounded-xl bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
+                      <Database className="w-4 h-4 md:w-5 md:h-5" />
+                    </div>
+                    <span className="inline-flex items-center text-[10px] md:text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 md:px-2 py-0.5 rounded-md">
+                      <CheckCircle2 className="w-3 h-3 mr-0.5 md:mr-1" /> bdnewdev
                     </span>
-                  )}
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 dark:text-white text-sm">Express Backend</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Auth & REST API Server</p>
-                </div>
-              </div>
-
-              {/* MongoDB Card */}
-              <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors flex flex-col justify-between">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
-                    <Database className="w-5 h-5" />
                   </div>
-                  <span className="inline-flex items-center text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">
-                    <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> bdnewdev
-                  </span>
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 dark:text-white text-sm">Local MongoDB</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Migrations Seeded</p>
-                </div>
-              </div>
-
-              {/* Role Hierarchy Card */}
-              <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors flex flex-col justify-between">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="w-10 h-10 rounded-xl bg-violet-50 dark:bg-violet-950/60 flex items-center justify-center text-violet-600 dark:text-violet-400">
-                    <Layers className="w-5 h-5" />
+                  <div>
+                    <h4 className="font-bold text-slate-900 dark:text-white text-[12px] md:text-sm">MongoDB</h4>
+                    <p className="text-[11px] md:text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">Migrations Seeded</p>
                   </div>
-                  <span className="text-xs font-semibold text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-950/40 px-2 py-0.5 rounded-md">
-                    SPM + DPM
-                  </span>
                 </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 dark:text-white text-sm">Role Hierarchy</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Super Admin → Admin → SPM → DPM → Franchise → Seller</p>
-                </div>
-              </div>
 
-              {/* Auth & Tokens Card */}
-              <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm transition-colors flex flex-col justify-between">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
-                    <ShieldCheck className="w-5 h-5" />
+                {/* Role Hierarchy Card */}
+                <div className="bg-white dark:bg-slate-900 rounded-xl md:rounded-2xl p-3 md:p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs transition-colors flex flex-col justify-between">
+                  <div className="flex items-center justify-between mb-2 md:mb-3 gap-1">
+                    <div className="w-8 h-8 md:w-10 md:h-10 rounded-lg md:rounded-xl bg-violet-50 dark:bg-violet-950/60 flex items-center justify-center text-violet-600 dark:text-violet-400 shrink-0">
+                      <Layers className="w-4 h-4 md:w-5 md:h-5" />
+                    </div>
+                    <span className="text-[10px] md:text-xs font-semibold text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-950/40 px-1.5 md:px-2 py-0.5 rounded-md">
+                      SPM + DPM
+                    </span>
                   </div>
-                  <span className="inline-flex items-center text-xs font-semibold text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/40 px-2 py-0.5 rounded-md">
-                    24h / 6m Tokens
-                  </span>
+                  <div>
+                    <h4 className="font-bold text-slate-900 dark:text-white text-[12px] md:text-sm">Role Hierarchy</h4>
+                    <p className="text-[11px] md:text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">Multi-tier RBAC</p>
+                  </div>
                 </div>
+
+                {/* Auth & Tokens Card */}
+                <div className="bg-white dark:bg-slate-900 rounded-xl md:rounded-2xl p-3 md:p-5 border border-slate-200/80 dark:border-slate-800 shadow-xs transition-colors flex flex-col justify-between">
+                  <div className="flex items-center justify-between mb-2 md:mb-3 gap-1">
+                    <div className="w-8 h-8 md:w-10 md:h-10 rounded-lg md:rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400 shrink-0">
+                      <ShieldCheck className="w-4 h-4 md:w-5 md:h-5" />
+                    </div>
+                    <span className="inline-flex items-center text-[10px] md:text-xs font-semibold text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/40 px-1.5 md:px-2 py-0.5 rounded-md">
+                      24h / 6m
+                    </span>
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-slate-900 dark:text-white text-[12px] md:text-sm">Secure Auth</h4>
+                    <p className="text-[11px] md:text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">Password, OTP, Google</p>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* 5. Development Readiness Note */}
+            <section className="px-3 md:px-0">
+              <div className="rounded-xl md:rounded-2xl p-3.5 md:p-5 bg-sky-50 dark:bg-sky-950/30 border border-sky-100 dark:border-sky-900/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 transition-colors">
                 <div>
-                  <h3 className="font-bold text-slate-900 dark:text-white text-sm">Secure Authentication</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Password, Mobile/Email OTP, Google</p>
+                  <h4 className="font-bold text-slate-900 dark:text-white text-[13px] md:text-base">
+                    First Super Admin Account Initialized
+                  </h4>
+                  <p className="text-[11px] md:text-sm text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
+                    Seeded: <code className="bg-sky-100 dark:bg-sky-900/60 px-1.5 py-0.5 rounded font-mono text-[11px]">sanjeet@admin.com</code> / <code className="bg-sky-100 dark:bg-sky-900/60 px-1.5 py-0.5 rounded font-mono text-[11px]">12345</code>
+                  </p>
                 </div>
+                <button 
+                  type="button"
+                  onClick={() => navigateTo('profile')}
+                  className="flex items-center space-x-1.5 text-[12px] font-semibold text-sky-700 dark:text-sky-300 bg-white dark:bg-slate-900 px-3.5 py-2 rounded-lg md:rounded-xl shadow-xs border border-slate-200 dark:border-slate-800 whitespace-nowrap native-tap"
+                >
+                  <span>Go to Sign In</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
               </div>
+            </section>
 
-            </div>
-
-            {/* Development Readiness Note */}
-            <div className="rounded-2xl p-5 bg-sky-50 dark:bg-sky-950/30 border border-sky-100 dark:border-sky-900/50 flex flex-col sm:flex-row items-center justify-between gap-4 transition-colors">
-              <div className="text-center sm:text-left">
-                <h4 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">
-                  First Super Admin Account Initialized
-                </h4>
-                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
-                  Credentials seeded via migration: <code className="bg-sky-100 dark:bg-sky-900/60 px-1.5 py-0.5 rounded font-mono text-xs">sanjeet@admin.com</code> / <code className="bg-sky-100 dark:bg-sky-900/60 px-1.5 py-0.5 rounded font-mono text-xs">12345</code> (or mobile: <code className="bg-sky-100 dark:bg-sky-900/60 px-1.5 py-0.5 rounded font-mono text-xs">7903003794</code>)
-                </p>
-              </div>
-              <button 
-                onClick={() => setActiveTab('profile')}
-                className="flex items-center space-x-2 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-white dark:bg-slate-900 px-4 py-2 rounded-xl shadow-sm border border-slate-200 dark:border-slate-800 whitespace-nowrap hover:bg-slate-50 dark:hover:bg-slate-800"
+            {/* 6. Mobile-Only Native Menu Links (Replaces Web Footer on < md) */}
+            <section className="md:hidden bg-white dark:bg-slate-900 border-y border-slate-200/80 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+              <button
+                type="button"
+                onClick={() => navigateTo('about')}
+                className="w-full px-3.5 py-3 flex items-center justify-between text-[13px] font-medium text-slate-700 dark:text-slate-200 native-tap"
               >
-                <span>Go to Sign In</span>
-                <ChevronRight className="w-4 h-4" />
+                <span className="flex items-center space-x-2.5">
+                  <Info className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                  <span>About Bazardoot</span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-slate-400" />
               </button>
-            </div>
-          </>
+              <button
+                type="button"
+                onClick={() => navigateTo('contact')}
+                className="w-full px-3.5 py-3 flex items-center justify-between text-[13px] font-medium text-slate-700 dark:text-slate-200 native-tap"
+              >
+                <span className="flex items-center space-x-2.5">
+                  <PhoneCall className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Contact & Help Center</span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-slate-400" />
+              </button>
+              {[
+                { id: 'privacy-policy', label: 'Privacy Policy' },
+                { id: 'return-policy', label: 'Return Policy' },
+                { id: 'refund-policy', label: 'Refund Policy' },
+              ].map((policy) => (
+                <button
+                  key={policy.id}
+                  type="button"
+                  onClick={() => navigateTo(policy.id)}
+                  className="w-full px-3.5 py-3 flex items-center justify-between text-[13px] font-medium text-slate-700 dark:text-slate-200 native-tap"
+                >
+                  <span className="flex items-center space-x-2.5">
+                    <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    <span>{policy.label}</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-slate-400" />
+                </button>
+              ))}
+            </section>
+          </div>
         )}
 
       </main>
 
       {/* ======================================================== */}
-      {/* 4. FOOTER (With About Us & Contact Us Links)             */}
+      {/* 4. DESKTOP FOOTER (Hidden on mobile < md for native feel) */}
       {/* ======================================================== */}
-      <footer className="mt-auto border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-6 text-xs text-slate-500 dark:text-slate-400 transition-colors">
+      <footer className="hidden md:block mt-auto border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-6 text-xs text-slate-500 dark:text-slate-400 transition-colors">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4">
             <p>© 2026 Bazardoot Ecommerce. All rights reserved.</p>
@@ -633,6 +882,27 @@ function AppContent() {
             >
               Contact Us
             </button>
+            <span>•</span>
+            <button
+              onClick={() => navigateTo('privacy-policy')}
+              className="text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 font-semibold transition-colors"
+            >
+              Privacy Policy
+            </button>
+            <span>•</span>
+            <button
+              onClick={() => navigateTo('return-policy')}
+              className="text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 font-semibold transition-colors"
+            >
+              Return Policy
+            </button>
+            <span>•</span>
+            <button
+              onClick={() => navigateTo('refund-policy')}
+              className="text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 font-semibold transition-colors"
+            >
+              Refund Policy
+            </button>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-4 text-[11px]">
             <span>Responsive Web (Desktop, Tablet, Mobile)</span>
@@ -647,8 +917,8 @@ function AppContent() {
       {/* ======================================================== */}
       {/* 5. NATIVE MOBILE BOTTOM NAVIGATION BAR (< md only)       */}
       {/* ======================================================== */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-3 py-1.5 z-30 safe-bottom transition-colors">
-        <div className="flex items-center justify-around">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800 px-2 z-30 safe-bottom transition-colors">
+        <div className="flex items-center justify-around h-[58px]">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive =
@@ -659,21 +929,24 @@ function AppContent() {
                 key={item.id}
                 onClick={() => navigateTo(item.id)}
                 type="button"
-                className={`min-h-[44px] flex flex-col items-center justify-center py-1 px-3 relative transition-all duration-150 ${
+                className={`min-h-[44px] min-w-[56px] flex flex-col items-center justify-center px-2 relative native-tap ${
                   isActive
                     ? 'text-sky-600 dark:text-sky-400'
-                    : 'text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'
+                    : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
+                {isActive && (
+                  <span className="absolute top-0 w-7 h-[2.5px] rounded-b-full bg-sky-600 dark:bg-sky-400" />
+                )}
                 <div className="relative">
-                  <Icon className="w-5 h-5 stroke-[2.2]" />
+                  <Icon className={`w-[21px] h-[21px] ${isActive ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
                   {item.badge && (
-                    <span className="absolute -top-1 -right-2 bg-rose-500 text-white text-[9px] font-bold rounded-full w-3.5 h-3.5 flex items-center justify-center">
+                    <span className="absolute -top-1 -right-2 bg-rose-500 text-white text-[9px] font-bold rounded-full min-w-[15px] h-[15px] px-1 flex items-center justify-center">
                       {item.badge}
                     </span>
                   )}
                 </div>
-                <span className={`text-[10px] mt-1 font-medium ${isActive ? 'font-semibold' : ''}`}>
+                <span className={`text-[11px] leading-none mt-1 ${isActive ? 'font-semibold' : 'font-medium'}`}>
                   {item.label}
                 </span>
               </button>

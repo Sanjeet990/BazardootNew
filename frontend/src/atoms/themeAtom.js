@@ -24,6 +24,10 @@ export function useTheme() {
     } else {
       root.classList.remove('dark');
     }
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute('content', theme === 'dark' ? '#0f172a' : '#ffffff');
+    }
     localStorage.setItem('bd_theme', theme);
   }, [theme]);
 

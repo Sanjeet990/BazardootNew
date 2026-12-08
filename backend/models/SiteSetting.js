@@ -34,6 +34,33 @@ const SiteSettingSchema = new mongoose.Schema(
       },
       updatedAt: { type: Date, default: Date.now },
     },
+    privacyPolicy: {
+      title: { type: String, default: 'Privacy Policy', trim: true },
+      content: {
+        type: String,
+        default:
+          '<h2>Privacy Policy</h2><p>Your privacy is important to Bazardoot. This policy explains how we collect, use, store, and protect your personal information when you use our platform and services.</p>',
+      },
+      updatedAt: { type: Date, default: Date.now },
+    },
+    returnPolicy: {
+      title: { type: String, default: 'Return Policy', trim: true },
+      content: {
+        type: String,
+        default:
+          '<h2>Return Policy</h2><p>We strive to ensure complete satisfaction with every order. Eligible items may be returned within the applicable return window in unused, original packaging subject to seller and category guidelines.</p>',
+      },
+      updatedAt: { type: Date, default: Date.now },
+    },
+    refundPolicy: {
+      title: { type: String, default: 'Refund Policy', trim: true },
+      content: {
+        type: String,
+        default:
+          '<h2>Refund Policy</h2><p>Once a returned item is inspected and approved, or an order is cancelled prior to dispatch, refunds are processed back to your original payment method within standard banking timelines.</p>',
+      },
+      updatedAt: { type: Date, default: Date.now },
+    },
   },
   {
     timestamps: true,
