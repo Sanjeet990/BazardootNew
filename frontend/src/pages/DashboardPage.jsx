@@ -9,6 +9,7 @@ import {
   DollarSign, 
   Package,
   MessageSquare,
+  CreditCard,
   ArrowLeftRight, 
   ChevronDown, 
   ChevronLeft, 
@@ -93,6 +94,9 @@ import CategoryFormPage from './CategoryFormPage';
 import ProductsPage from './ProductsPage';
 import ProductFormPage from './ProductFormPage';
 import ProductReviewsPage from './ProductReviewsPage';
+import PaymentGatewaysPage from './PaymentGatewaysPage';
+import AdminOrdersPage from './AdminOrdersPage';
+import AdminOrderDetailsPage from './AdminOrderDetailsPage';
 import CommissionsPage from './CommissionsPage';
 import CommissionFormPage from './CommissionFormPage';
 import GstPage from './GstPage';
@@ -275,6 +279,13 @@ const MENU_SCHEMA = [
         breadcrumb: ['Dashboard', 'Catalog', 'Products'],
       },
       {
+        id: 'orders',
+        label: 'Orders',
+        icon: ShoppingBag,
+        roles: ['super_admin', 'admin', 'customer_support_manager', 'spm', 'dpm', 'franchise', 'seller'],
+        breadcrumb: ['Dashboard', 'Catalog', 'Orders'],
+      },
+      {
         id: 'product_reviews',
         label: 'Comments & Reviews',
         icon: MessageSquare,
@@ -337,6 +348,13 @@ const MENU_SCHEMA = [
         icon: Receipt,
         roles: ['super_admin', 'admin'],
         breadcrumb: ['Dashboard', 'Finance & Tax', 'GST Configuration'],
+      },
+      {
+        id: 'payment_gateways',
+        label: 'Payment Gateways',
+        icon: CreditCard,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Finance & Tax', 'Payment Gateways'],
       },
     ],
   },
@@ -466,6 +484,7 @@ export default function DashboardPage({
   viewingUnitId = null,
   viewingCategoryId = null,
   viewingProductId = null,
+  viewingOrderId = null,
   viewingCommissionId = null,
   viewingGstId = null,
   viewingOfferId = null,
@@ -492,6 +511,8 @@ export default function DashboardPage({
   // Selected Product ID ('new' or ObjectId) when viewing/adding/editing on a separate page
   const [selectedProductId, setSelectedProductId] = useState(viewingProductId);
   const [productInitialMode, setProductInitialMode] = useState('view');
+  // Selected Order ID when viewing order details
+  const [selectedOrderId, setSelectedOrderId] = useState(viewingOrderId);
   // Selected Commission ID ('new' or ObjectId) when viewing/adding/editing on a separate page
   const [selectedCommissionId, setSelectedCommissionId] = useState(viewingCommissionId);
   const [commissionInitialMode, setCommissionInitialMode] = useState('view');
@@ -541,7 +562,6 @@ export default function DashboardPage({
       setSelectedUserId(null);
       setSelectedHubId(null);
       setSelectedRoleContent(null);
-      setSelectedShippingModeId(null);
       setActiveMenuId('shipping_modes');
     }
   }, [viewingShippingModeId]);
@@ -579,9 +599,24 @@ export default function DashboardPage({
       setSelectedShippingModeId(null);
       setSelectedUnitId(null);
       setSelectedCategoryId(null);
+      setSelectedOrderId(null);
       setActiveMenuId('products');
     }
   }, [viewingProductId]);
+
+  useEffect(() => {
+    setSelectedOrderId(viewingOrderId);
+    if (viewingOrderId) {
+      setSelectedUserId(null);
+      setSelectedHubId(null);
+      setSelectedRoleContent(null);
+      setSelectedShippingModeId(null);
+      setSelectedUnitId(null);
+      setSelectedCategoryId(null);
+      setSelectedProductId(null);
+      setActiveMenuId('orders');
+    }
+  }, [viewingOrderId]);
 
   useEffect(() => {
     setSelectedCommissionId(viewingCommissionId);
@@ -661,6 +696,7 @@ export default function DashboardPage({
     if (viewingUnitId) return 'units';
     if (viewingCategoryId) return 'categories';
     if (viewingProductId) return 'products';
+    if (viewingOrderId) return 'orders';
     if (viewingCommissionId) return 'commissions';
     if (viewingGstId) return 'gst';
     if (viewingOfferId) return 'offers';
@@ -708,7 +744,7 @@ export default function DashboardPage({
   // Keep the hash in sync with the active menu so the address bar always shows
   // a shareable link for the current page (normalizes legacy "#dashboard").
   useEffect(() => {
-    if (selectedUserId || selectedHubId || selectedRoleContent || selectedShippingModeId || selectedUnitId || selectedCategoryId || selectedProductId || selectedCommissionId || selectedGstId || selectedOfferId || selectedCouponId) return;
+    if (selectedUserId || selectedHubId || selectedRoleContent || selectedShippingModeId || selectedUnitId || selectedCategoryId || selectedProductId || selectedOrderId || selectedCommissionId || selectedGstId || selectedOfferId || selectedCouponId) return;
     if (!activeMenuId) return;
     if (viewingMenuId && viewingMenuId !== activeMenuId && canAccessMenu(viewingMenuId, activeRole)) {
       return;
@@ -727,6 +763,7 @@ export default function DashboardPage({
     selectedUnitId,
     selectedCategoryId,
     selectedProductId,
+    selectedOrderId,
     selectedCommissionId,
     selectedGstId,
     selectedOfferId,
@@ -1157,6 +1194,7 @@ export default function DashboardPage({
                           setSelectedUnitId(null);
                           setSelectedCategoryId(null);
                           setSelectedProductId(null);
+                          setSelectedOrderId(null);
                           setSelectedCommissionId(null);
                           setSelectedGstId(null);
                           setSelectedOfferId(null);
@@ -2905,6 +2943,50 @@ export default function DashboardPage({
               }}
             />
           )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedProductId &&
+          !selectedOrderId &&
+          activeMenuId === 'orders' && (
+            <AdminOrdersPage
+              onOpenOrder={(id) => {
+                setSelectedOrderId(id);
+                onNavigate?.(`admin-order/${id}`);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedProductId &&
+          selectedOrderId && (
+            <AdminOrderDetailsPage
+              orderId={selectedOrderId}
+              onBack={() => {
+                setSelectedOrderId(null);
+                onNavigate?.('dashboard/orders', true);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedProductId &&
+          !selectedOrderId &&
+          activeMenuId === 'payment_gateways' && <PaymentGatewaysPage />}
 
         {!selectedUserId &&
           !selectedRoleContent &&

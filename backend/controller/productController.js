@@ -5,6 +5,7 @@ const Category = require('../models/Category');
 const GstSlab = require('../models/GstSlab');
 const Offer = require('../models/Offer');
 const Unit = require('../models/Unit');
+const { getActiveFranchises, isQuickAvailableForUser } = require('../utils/shippingResolver');
 
 const APPROVER_ROLES = ['super_admin', 'admin', 'spm', 'dpm', 'customer_support_manager'];
 const PRODUCT_MANAGER_ROLES = [...APPROVER_ROLES, 'seller'];
@@ -18,6 +19,58 @@ function getEffectiveRole(req) {
 
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function isOfferValid(offer) {
+  if (!offer || !offer.isActive) return false;
+  const now = new Date();
+  const start = offer.startDate ? new Date(offer.startDate) : null;
+  const end = offer.endDate ? new Date(offer.endDate) : null;
+  if (start && now < start) return false;
+  if (end && now > end) return false;
+  return Number(offer.discountValue) > 0;
+}
+
+function computeOfferPrice(sellingPrice, offer) {
+  const price = Number(sellingPrice) || 0;
+  if (!isOfferValid(offer)) {
+    return { offerApplied: false, offerPrice: price, offerDiscountAmount: 0 };
+  }
+  const value = Number(offer.discountValue) || 0;
+  let discount = offer.discountType === 'percent' ? (price * value) / 100 : value;
+  discount = Math.max(0, Math.min(price, discount));
+  const offerPrice = Math.max(0, Math.round((price - discount) * 100) / 100);
+  return { offerApplied: discount > 0, offerPrice, offerDiscountAmount: Math.round(discount * 100) / 100 };
+}
+
+function applyOfferToProduct(product) {
+  const p = product && typeof product.toObject === 'function' ? product.toObject() : { ...(product || {}) };
+  const offer = p.offerId && typeof p.offerId === 'object' && !Array.isArray(p.offerId) ? p.offerId : null;
+  const basePrice = Number(p.sellingPrice) || 0;
+  const { offerApplied, offerPrice, offerDiscountAmount } = computeOfferPrice(basePrice, offer);
+  p.offerApplied = offerApplied;
+  p.offerPrice = offerPrice;
+  p.offerDiscountAmount = offerDiscountAmount;
+  p.effectivePrice = offerApplied ? offerPrice : basePrice;
+
+  // Also apply to variants (if present) using the same offer
+  if (Array.isArray(p.variants)) {
+    p.variants = p.variants.map((v) => {
+      const vv = { ...(v || {}) };
+      const vBase = Number(vv.sellingPrice) || 0;
+      const vCalc = computeOfferPrice(vBase, offer);
+      vv.offerApplied = vCalc.offerApplied;
+      vv.offerPrice = vCalc.offerPrice;
+      vv.offerDiscountAmount = vCalc.offerDiscountAmount;
+      vv.effectivePrice = vCalc.offerApplied ? vCalc.offerPrice : vBase;
+      return vv;
+    });
+  }
+  return p;
+}
+
+function applyOfferToProducts(items) {
+  return (Array.isArray(items) ? items : []).map(applyOfferToProduct);
 }
 
 function exactInsensitiveRegex(value) {
@@ -437,14 +490,38 @@ exports.getStorefrontProducts = async (req, res) => {
     const hasLocation = Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
 
     const conditions = [{ isApproved: true, isActive: true }];
+
+    // Quick products are ONLY shown while store is open AND both seller & user are inside a valid franchise geofence
+    const [activeFranchises, quickSellerIds] = await Promise.all([
+      getActiveFranchises(),
+      Product.distinct('sellerId', { isApproved: true, isActive: true, isQuickProduct: true }),
+    ]);
+    let eligibleQuickSellerIds = [];
+    if (quickSellerIds.length > 0 && hasLocation) {
+      const quickSellers = await User.find({ _id: { $in: quickSellerIds } })
+        .select('sellerStoreAddress')
+        .lean();
+      eligibleQuickSellerIds = quickSellers
+        .filter((s) => isQuickAvailableForUser(s, lat, lng, activeFranchises))
+        .map((s) => s._id);
+    }
+
+    if (isQuickProduct) {
+      conditions.push({ isQuickProduct: true, sellerId: { $in: eligibleQuickSellerIds } });
+    } else {
+      conditions.push({
+        $or: [
+          { isQuickProduct: { $ne: true } },
+          { isQuickProduct: true, sellerId: { $in: eligibleQuickSellerIds } },
+        ],
+      });
+    }
+
     if (categoryId && mongoose.Types.ObjectId.isValid(categoryId)) {
       conditions.push({ $or: [{ categoryId: new mongoose.Types.ObjectId(categoryId) }, { subCategoryIds: new mongoose.Types.ObjectId(categoryId) }] });
     }
     if (sellerId && mongoose.Types.ObjectId.isValid(sellerId)) {
       conditions.push({ sellerId: new mongoose.Types.ObjectId(sellerId) });
-    }
-    if (isQuickProduct) {
-      conditions.push({ isQuickProduct: true });
     }
     if (inStock) {
       conditions.push({ stockQuantity: { $gt: 0 } });
@@ -568,7 +645,7 @@ exports.getStorefrontProducts = async (req, res) => {
 
     return res.status(200).json({
       status: 'success',
-      data: items,
+      data: applyOfferToProducts(items),
       pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
       filters: {
         brands,
@@ -638,7 +715,7 @@ exports.getStorefrontProductById = async (req, res) => {
     if (!product) {
       return res.status(404).json({ status: 'error', message: 'Product not found.' });
     }
-    return res.status(200).json({ status: 'success', data: product });
+    return res.status(200).json({ status: 'success', data: applyOfferToProduct(product) });
   } catch (error) {
     console.error('getStorefrontProductById Error:', error);
     return res.status(500).json({ status: 'error', message: 'Failed to load product details.' });
@@ -668,6 +745,7 @@ exports.getStorefrontRecommendations = async (req, res) => {
       isActive: true,
     })
       .populate('categoryId', 'name')
+      .populate('offerId', 'name discountType discountValue startDate endDate isActive')
       .populate('sellerId', 'name sellerStoreAddress.businessName')
       .sort({ isFeatured: -1, createdAt: -1 })
       .limit(4)
@@ -681,6 +759,7 @@ exports.getStorefrontRecommendations = async (req, res) => {
       isActive: true,
     })
       .populate('categoryId', 'name')
+      .populate('offerId', 'name discountType discountValue startDate endDate isActive')
       .populate('sellerId', 'name sellerStoreAddress.businessName')
       .sort({ isFeatured: -1, createdAt: -1 })
       .limit(4)
@@ -688,7 +767,7 @@ exports.getStorefrontRecommendations = async (req, res) => {
 
     return res.status(200).json({
       status: 'success',
-      data: { relatedProducts, youMayAlsoView },
+      data: { relatedProducts: applyOfferToProducts(relatedProducts), youMayAlsoView: applyOfferToProducts(youMayAlsoView) },
     });
   } catch (error) {
     console.error('getStorefrontRecommendations Error:', error);
@@ -950,8 +1029,14 @@ exports.createProduct = async (req, res) => {
       specifications: Array.isArray(body.specifications)
         ? body.specifications.filter((s) => s && s.key && s.value)
         : [],
+      weight: Math.max(0, Number(body.weight) || 500),
+      weightUnit: body.weightUnit === 'kg' ? 'kg' : 'g',
+      length: Math.max(0, Number(body.length) || 15),
+      width: Math.max(0, Number(body.width) || 12),
+      height: Math.max(0, Number(body.height) || 8),
       isFreeShipping: Boolean(body.isFreeShipping),
-      shippingCharge: Math.max(0, Number(body.shippingCharge) || 0),
+      sellerShippingContribution: Math.max(0, Number(body.sellerShippingContribution ?? body.shippingCharge) || 0),
+      shippingCharge: Math.max(0, Number(body.sellerShippingContribution ?? body.shippingCharge) || 0),
       countryOfOrigin: String(body.countryOfOrigin || 'India').trim(),
       isReturnable: body.isReturnable !== undefined ? Boolean(body.isReturnable) : true,
       returnWindowDays: Math.max(0, parseInt(body.returnWindowDays, 10) || 7),
@@ -1097,8 +1182,17 @@ exports.updateProduct = async (req, res) => {
       product.specifications = body.specifications.filter((s) => s && s.key && s.value);
     }
 
+    if (body.weight !== undefined) product.weight = Math.max(0, Number(body.weight) || 500);
+    if (body.weightUnit !== undefined) product.weightUnit = body.weightUnit === 'kg' ? 'kg' : 'g';
+    if (body.length !== undefined) product.length = Math.max(0, Number(body.length) || 15);
+    if (body.width !== undefined) product.width = Math.max(0, Number(body.width) || 12);
+    if (body.height !== undefined) product.height = Math.max(0, Number(body.height) || 8);
     if (body.isFreeShipping !== undefined) product.isFreeShipping = Boolean(body.isFreeShipping);
-    if (body.shippingCharge !== undefined) product.shippingCharge = Math.max(0, Number(body.shippingCharge) || 0);
+    if (body.sellerShippingContribution !== undefined || body.shippingCharge !== undefined) {
+      const contrib = Math.max(0, Number(body.sellerShippingContribution ?? body.shippingCharge) || 0);
+      product.sellerShippingContribution = contrib;
+      product.shippingCharge = contrib;
+    }
 
     if (body.isReturnable !== undefined) product.isReturnable = Boolean(body.isReturnable);
     if (body.returnWindowDays !== undefined) product.returnWindowDays = Math.max(0, parseInt(body.returnWindowDays, 10) || 0);

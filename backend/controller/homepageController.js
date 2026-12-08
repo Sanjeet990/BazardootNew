@@ -14,6 +14,52 @@ const VALID_WIDGET_TYPES = ['text', 'banner', 'slider', 'horizontal_list', 'vert
 
 const escapeRegex = (str = '') => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+function isOfferValid(offer) {
+  if (!offer || !offer.isActive) return false;
+  const now = new Date();
+  const start = offer.startDate ? new Date(offer.startDate) : null;
+  const end = offer.endDate ? new Date(offer.endDate) : null;
+  if (start && now < start) return false;
+  if (end && now > end) return false;
+  return Number(offer.discountValue) > 0;
+}
+
+function computeOfferPrice(sellingPrice, offer) {
+  const price = Number(sellingPrice) || 0;
+  if (!isOfferValid(offer)) {
+    return { offerApplied: false, offerPrice: price, offerDiscountAmount: 0 };
+  }
+  const value = Number(offer.discountValue) || 0;
+  let discount = offer.discountType === 'percent' ? (price * value) / 100 : value;
+  discount = Math.max(0, Math.min(price, discount));
+  const offerPrice = Math.max(0, Math.round((price - discount) * 100) / 100);
+  return { offerApplied: discount > 0, offerPrice, offerDiscountAmount: Math.round(discount * 100) / 100 };
+}
+
+function applyOfferToProduct(product) {
+  const p = product && typeof product.toObject === 'function' ? product.toObject() : { ...(product || {}) };
+  const offer = p.offerId && typeof p.offerId === 'object' && !Array.isArray(p.offerId) ? p.offerId : null;
+  const basePrice = Number(p.sellingPrice) || 0;
+  const { offerApplied, offerPrice, offerDiscountAmount } = computeOfferPrice(basePrice, offer);
+  p.offerApplied = offerApplied;
+  p.offerPrice = offerPrice;
+  p.offerDiscountAmount = offerDiscountAmount;
+  p.effectivePrice = offerApplied ? offerPrice : basePrice;
+  if (Array.isArray(p.variants)) {
+    p.variants = p.variants.map((v) => {
+      const vv = { ...(v || {}) };
+      const vBase = Number(vv.sellingPrice) || 0;
+      const vCalc = computeOfferPrice(vBase, offer);
+      vv.offerApplied = vCalc.offerApplied;
+      vv.offerPrice = vCalc.offerPrice;
+      vv.offerDiscountAmount = vCalc.offerDiscountAmount;
+      vv.effectivePrice = vCalc.offerApplied ? vCalc.offerPrice : vBase;
+      return vv;
+    });
+  }
+  return p;
+}
+
 // In-memory cache for Indian pincode -> { district, state } resolution
 const pincodeGeoCache = new Map();
 
@@ -268,7 +314,8 @@ async function hydrateWidgets(widgets = [], { includeUnapprovedProducts = false 
           isActive: true,
           ...(includeUnapprovedProducts ? {} : { isApproved: true }),
         })
-          .select('name slug coverImage mrp sellingPrice hasVariants variants isQuickProduct sellerName')
+          .select('name slug coverImage mrp sellingPrice hasVariants variants isQuickProduct sellerName offerId')
+          .populate('offerId', 'name discountType discountValue startDate endDate isActive')
           .lean()
       : [],
     categoryIds.size > 0
@@ -290,7 +337,7 @@ async function hydrateWidgets(widgets = [], { includeUnapprovedProducts = false 
       : [],
   ]);
 
-  const productMap = new Map(products.map((p) => [p._id.toString(), p]));
+  const productMap = new Map(products.map((p) => [p._id.toString(), applyOfferToProduct(p)]));
   const categoryMap = new Map(categories.map((c) => [c._id.toString(), c]));
   const sellerMap = new Map(
     sellers.map((s) => [

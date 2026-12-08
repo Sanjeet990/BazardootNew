@@ -1,0 +1,994 @@
+const mongoose = require('mongoose');
+const Order = require('../models/Order');
+const Product = require('../models/Product');
+const User = require('../models/User');
+const Coupon = require('../models/Coupon');
+const PaymentGatewayConfig = require('../models/PaymentGatewayConfig');
+const { getGatewayById } = require('../paymentgateways');
+const { sendNotification } = require('../utils/notificationService');
+const {
+  getActiveFranchises,
+  findFranchiseForPoint,
+  isPointInGeoJsonPolygon,
+  resolveShippingForCheckout,
+} = require('../utils/shippingResolver');
+
+const ORDER_MANAGER_ROLES = [
+  'super_admin',
+  'admin',
+  'customer_support_manager',
+  'spm',
+  'dpm',
+  'franchise',
+  'seller',
+];
+
+function getEffectiveRole(req) {
+  const roles = Array.isArray(req.user?.roles) ? req.user.roles : [];
+  const requested = String(req.headers['x-active-role'] || '').trim();
+  if (requested && roles.includes(requested)) return requested;
+  return roles.includes('super_admin') ? 'super_admin' : roles[0];
+}
+
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function exactInsensitiveRegex(value) {
+  return new RegExp(`^${escapeRegex(String(value).trim())}$`, 'i');
+}
+
+function generateOrderNumber() {
+  const d = new Date();
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const rand = Math.random().toString(36).substring(2, 7).toUpperCase();
+  return `BD-${ymd}-${rand}`;
+}
+
+async function restoreOrderStock(order) {
+  for (const item of order.items || []) {
+    if (item.variantId) {
+      await Product.updateOne(
+        { _id: item.productId, 'variants._id': item.variantId },
+        { $inc: { 'variants.$.stockQuantity': item.quantity } }
+      );
+    } else {
+      await Product.updateOne(
+        { _id: item.productId, trackInventory: true },
+        { $inc: { stockQuantity: item.quantity } }
+      );
+    }
+  }
+}
+
+async function buildOrderAccessFilter(req) {
+  const role = getEffectiveRole(req);
+  if (['super_admin', 'admin', 'customer_support_manager'].includes(role)) {
+    return {};
+  }
+  if (role === 'seller') {
+    return { sellerId: req.user._id };
+  }
+  if (role === 'spm') {
+    const states = (req.user.assignedStates || []).map((s) => String(s).trim()).filter(Boolean);
+    if (states.length === 0) return { _id: null };
+    const stateRegexes = states.map(exactInsensitiveRegex);
+    return { sellerState: { $in: stateRegexes } };
+  }
+  if (role === 'dpm') {
+    const districts = (req.user.assignedDistricts || []).filter((d) => d && d.state && d.district);
+    if (districts.length === 0) return { _id: null };
+    return {
+      $or: districts.map((d) => ({
+        sellerState: exactInsensitiveRegex(d.state),
+        sellerDistrict: exactInsensitiveRegex(d.district),
+      })),
+    };
+  }
+  if (role === 'franchise') {
+    const geometry = req.user?.franchiseServiceArea?.geometry;
+    const sellers = await User.find({
+      roles: 'seller',
+      'sellerStoreAddress.latitude': { $ne: null },
+      'sellerStoreAddress.longitude': { $ne: null },
+    })
+      .select('_id sellerStoreAddress.latitude sellerStoreAddress.longitude')
+      .lean();
+    const sellerIdsInZone = sellers
+      .filter((s) =>
+        isPointInGeoJsonPolygon(
+          Number(s.sellerStoreAddress?.longitude),
+          Number(s.sellerStoreAddress?.latitude),
+          geometry
+        )
+      )
+      .map((s) => s._id);
+
+    return {
+      $or: [
+        { franchiseId: req.user._id },
+        ...(sellerIdsInZone.length > 0 ? [{ sellerId: { $in: sellerIdsInZone } }] : []),
+      ],
+    };
+  }
+  return { _id: null };
+}
+
+async function canAccessOrder(req, order) {
+  const role = getEffectiveRole(req);
+  if (String(order.userId?._id || order.userId) === String(req.user._id) && role === 'customer') {
+    return true;
+  }
+  if (['super_admin', 'admin', 'customer_support_manager'].includes(role)) {
+    return true;
+  }
+  const orderSellerId = String(order.sellerId?._id || order.sellerId || '');
+  if (role === 'seller') {
+    return orderSellerId === String(req.user._id);
+  }
+  if (role === 'spm') {
+    const states = (req.user.assignedStates || []).map((s) => String(s).trim().toLowerCase());
+    return Boolean(order.sellerState && states.includes(String(order.sellerState).trim().toLowerCase()));
+  }
+  if (role === 'dpm') {
+    const districts = req.user.assignedDistricts || [];
+    const sState = String(order.sellerState || '').trim().toLowerCase();
+    const sDist = String(order.sellerDistrict || '').trim().toLowerCase();
+    return districts.some(
+      (d) =>
+        String(d.state || '').trim().toLowerCase() === sState &&
+        String(d.district || '').trim().toLowerCase() === sDist
+    );
+  }
+  if (role === 'franchise') {
+    if (String(order.franchiseId || '') === String(req.user._id)) return true;
+    const seller = orderSellerId
+      ? await User.findById(orderSellerId).select('sellerStoreAddress.latitude sellerStoreAddress.longitude').lean()
+      : null;
+    return isPointInGeoJsonPolygon(
+      Number(seller?.sellerStoreAddress?.longitude),
+      Number(seller?.sellerStoreAddress?.latitude),
+      req.user?.franchiseServiceArea?.geometry
+    );
+  }
+  return false;
+}
+
+/**
+ * Validates and calculates item pricing, offers, GST, and platform commission for a seller group.
+ */
+async function buildCheckoutItems({ sellerId, isQuickOrder, requestedItems }) {
+  if (!Array.isArray(requestedItems) || requestedItems.length === 0) {
+    const err = new Error('Cart items are required.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const productIds = requestedItems.map((i) => i.productId).filter((id) => mongoose.Types.ObjectId.isValid(String(id)));
+  const products = await Product.find({
+    _id: { $in: productIds },
+    sellerId,
+    isApproved: true,
+    isActive: true,
+  })
+    .populate('categoryId', 'name platformCommission')
+    .populate('offerId', 'name discountType discountValue startDate endDate isActive')
+    .lean();
+
+  const productMap = new Map(products.map((p) => [String(p._id), p]));
+  const now = new Date();
+
+  const resolvedItems = [];
+  let itemsSubtotal = 0;
+  let offerDiscountTotal = 0;
+  let gstTotal = 0;
+
+  for (const reqItem of requestedItems) {
+    const product = productMap.get(String(reqItem.productId));
+    if (!product) {
+      const err = new Error('One or more products are unavailable or do not belong to this seller.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    if (Boolean(product.isQuickProduct) !== Boolean(isQuickOrder)) {
+      const err = new Error('Quick products and regular products must be checked out separately.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const qty = Math.max(1, parseInt(reqItem.quantity, 10) || 1);
+    let variant = null;
+    if (reqItem.variantId && product.hasVariants && Array.isArray(product.variants)) {
+      variant = product.variants.find((v) => String(v._id) === String(reqItem.variantId)) || null;
+      if (!variant) {
+        const err = new Error(`Selected variant for "${product.name}" is no longer available.`);
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+
+    const availableStock = variant ? Number(variant.stockQuantity || 0) : Number(product.stockQuantity || 0);
+    if (product.trackInventory && qty > availableStock) {
+      const err = new Error(`Only ${availableStock} unit(s) of "${product.name}" available in stock.`);
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const mrp = variant ? Number(variant.mrp) : Number(product.mrp);
+    const sellingPrice = variant ? Number(variant.sellingPrice) : Number(product.sellingPrice);
+
+    let offerDiscount = 0;
+    let offerName = '';
+    let offerId = null;
+    if (
+      product.offerId &&
+      product.offerId.isActive &&
+      new Date(product.offerId.startDate) <= now &&
+      new Date(product.offerId.endDate) >= now
+    ) {
+      offerId = product.offerId._id;
+      offerName = product.offerId.name;
+      if (product.offerId.discountType === 'flat') {
+        offerDiscount = Math.min(sellingPrice, Number(product.offerId.discountValue || 0));
+      } else {
+        offerDiscount = Math.min(
+          sellingPrice,
+          Math.round(((sellingPrice * Number(product.offerId.discountValue || 0)) / 100) * 100) / 100
+        );
+      }
+    }
+
+    const unitPriceAfterOffer = Math.max(0, Math.round((sellingPrice - offerDiscount) * 100) / 100);
+    const gstRate = Number(product.gstRate || 0);
+    const unitGst = product.isGstInclusive
+      ? Math.round((unitPriceAfterOffer - unitPriceAfterOffer / (1 + gstRate / 100)) * 100) / 100
+      : Math.round(((unitPriceAfterOffer * gstRate) / 100) * 100) / 100;
+    const unitFinal = product.isGstInclusive
+      ? unitPriceAfterOffer
+      : Math.round((unitPriceAfterOffer + unitGst) * 100) / 100;
+
+    const lineTotal = Math.round(unitFinal * qty * 100) / 100;
+    const commissionPerUnit = Number(product.categoryId?.platformCommission || 0);
+
+    itemsSubtotal += lineTotal;
+    offerDiscountTotal += Math.round(offerDiscount * qty * 100) / 100;
+    gstTotal += Math.round(unitGst * qty * 100) / 100;
+
+    resolvedItems.push({
+      productId: product._id,
+      categoryId: product.categoryId?._id || product.categoryId,
+      name: product.name,
+      slug: product.slug,
+      sku: variant?.sku || product.sku || '',
+      variantId: variant ? String(variant._id) : null,
+      variantName: variant ? variant.name : '',
+      image: variant?.images?.[0] || variant?.image || product.coverImage || '',
+      quantity: qty,
+      mrp,
+      sellingPrice,
+      offerId,
+      offerName,
+      offerDiscount,
+      unitPriceAfterOffer,
+      gstRate,
+      gstAmount: Math.round(unitGst * qty * 100) / 100,
+      isGstInclusive: Boolean(product.isGstInclusive),
+      lineTotal,
+      platformCommissionPerUnit: commissionPerUnit,
+      platformCommissionTotal: Math.round(commissionPerUnit * qty * 100) / 100,
+      weight: product.weight || 500,
+      weightUnit: product.weightUnit || 'g',
+      length: product.length || 15,
+      width: product.width || 12,
+      height: product.height || 8,
+      isFreeShipping: Boolean(product.isFreeShipping),
+      sellerShippingContribution: Number(product.sellerShippingContribution ?? product.shippingCharge ?? 0),
+    });
+  }
+
+  return {
+    resolvedItems,
+    itemsSubtotal: Math.round(itemsSubtotal * 100) / 100,
+    offerDiscountTotal: Math.round(offerDiscountTotal * 100) / 100,
+    gstTotal: Math.round(gstTotal * 100) / 100,
+  };
+}
+
+/**
+ * Validates and applies a coupon code (per docs/offers-coupons.md).
+ */
+async function resolveCoupon({ couponCode, userId, sellerId, itemsSubtotal, resolvedItems }) {
+  const cleanCode = String(couponCode || '').trim().toUpperCase();
+  if (!cleanCode) {
+    return { couponId: null, couponCode: '', couponDiscount: 0, couponError: '' };
+  }
+
+  const coupon = await Coupon.findOne({ code: cleanCode, isActive: true }).lean();
+  if (!coupon) {
+    return { couponId: null, couponCode: cleanCode, couponDiscount: 0, couponError: 'Invalid or inactive coupon code.' };
+  }
+
+  const now = new Date();
+  if (new Date(coupon.validFrom) > now || new Date(coupon.validTo) < now) {
+    return { couponId: null, couponCode: cleanCode, couponDiscount: 0, couponError: 'This coupon has expired.' };
+  }
+
+  if (coupon.sellerId && String(coupon.sellerId) !== String(sellerId)) {
+    return { couponId: null, couponCode: cleanCode, couponDiscount: 0, couponError: 'This coupon is not valid for this seller.' };
+  }
+
+  if (coupon.userScope === 'specific' && String(coupon.specificUserId) !== String(userId)) {
+    return { couponId: null, couponCode: cleanCode, couponDiscount: 0, couponError: 'This coupon is not valid for your account.' };
+  }
+
+  if (coupon.minOrderAmount > 0 && itemsSubtotal < coupon.minOrderAmount) {
+    return {
+      couponId: null,
+      couponCode: cleanCode,
+      couponDiscount: 0,
+      couponError: `Minimum order amount of ₹${coupon.minOrderAmount} required for this coupon.`,
+    };
+  }
+
+  if (coupon.maxOrderAmount > 0 && itemsSubtotal > coupon.maxOrderAmount) {
+    return {
+      couponId: null,
+      couponCode: cleanCode,
+      couponDiscount: 0,
+      couponError: `This coupon applies to orders up to ₹${coupon.maxOrderAmount}.`,
+    };
+  }
+
+  let eligibleTotal = itemsSubtotal;
+  if (coupon.productScope === 'specific') {
+    const pIds = new Set((coupon.productIds || []).map((id) => String(id)));
+    const cIds = new Set((coupon.categoryIds || []).map((id) => String(id)));
+    eligibleTotal = resolvedItems
+      .filter((it) => pIds.has(String(it.productId)) || cIds.has(String(it.categoryId)))
+      .reduce((acc, it) => acc + it.lineTotal, 0);
+
+    if (eligibleTotal <= 0) {
+      return {
+        couponId: null,
+        couponCode: cleanCode,
+        couponDiscount: 0,
+        couponError: 'This coupon is not applicable to the selected products.',
+      };
+    }
+  }
+
+  let discount = 0;
+  if (coupon.discountType === 'flat') {
+    discount = Math.min(eligibleTotal, Number(coupon.discountValue || 0));
+  } else {
+    discount = Math.min(
+      eligibleTotal,
+      Math.round(((eligibleTotal * Number(coupon.discountValue || 0)) / 100) * 100) / 100
+    );
+  }
+
+  return {
+    couponId: coupon._id,
+    couponCode: coupon.code,
+    couponDiscount: Math.round(discount * 100) / 100,
+    couponError: '',
+  };
+}
+
+/**
+ * POST /api/orders/checkout-preview
+ */
+exports.checkoutPreview = async (req, res) => {
+  try {
+    const { sellerId, isQuickOrder = false, items = [], deliveryAddress = {}, couponCode = '', shippingModeId = '' } = req.body || {};
+    if (!sellerId || !mongoose.Types.ObjectId.isValid(String(sellerId))) {
+      return res.status(400).json({ status: 'error', message: 'Valid sellerId is required.' });
+    }
+
+    const seller = await User.findById(sellerId).select('name sellerStoreAddress').lean();
+    if (!seller) {
+      return res.status(404).json({ status: 'error', message: 'Seller not found.' });
+    }
+
+    const { resolvedItems, itemsSubtotal, offerDiscountTotal, gstTotal } = await buildCheckoutItems({
+      sellerId,
+      isQuickOrder: Boolean(isQuickOrder),
+      requestedItems: items,
+    });
+
+    const shipping = await resolveShippingForCheckout({
+      seller,
+      deliveryAddress,
+      isQuickOrder: Boolean(isQuickOrder),
+      cartItems: resolvedItems,
+    });
+
+    const selectedMode =
+      shipping.modes.find((m) => String(m._id) === String(shippingModeId)) ||
+      shipping.modes[0] ||
+      null;
+
+    const couponResult = await resolveCoupon({
+      couponCode,
+      userId: req.user._id,
+      sellerId,
+      itemsSubtotal,
+      resolvedItems,
+    });
+
+    const customerShippingPayable = selectedMode ? selectedMode.customerShippingPayable : 0;
+    const grandTotal = Math.max(
+      0,
+      Math.round((itemsSubtotal - couponResult.couponDiscount + customerShippingPayable) * 100) / 100
+    );
+
+    return res.status(200).json({
+      status: 'success',
+      data: {
+        items: resolvedItems,
+        shippingModes: shipping.modes,
+        selectedShippingMode: selectedMode,
+        coupon: couponResult,
+        summary: {
+          itemsSubtotal,
+          offerDiscountTotal,
+          gstTotal,
+          couponDiscount: couponResult.couponDiscount,
+          totalShippingCharge: selectedMode?.totalShippingCharge || 0,
+          sellerShippingContribution: selectedMode?.sellerShippingContribution || 0,
+          customerShippingPayable,
+          grandTotal,
+        },
+      },
+    });
+  } catch (error) {
+    console.error('checkoutPreview Error:', error);
+    return res.status(error.statusCode || 500).json({
+      status: 'error',
+      message: error.message || 'Failed to compute checkout preview.',
+    });
+  }
+};
+
+/**
+ * POST /api/orders
+ */
+exports.createOrder = async (req, res) => {
+  try {
+    const {
+      sellerId,
+      isQuickOrder = false,
+      items = [],
+      deliveryAddress = {},
+      couponCode = '',
+      shippingModeId = '',
+      paymentMethod = 'cod',
+    } = req.body || {};
+
+    if (!sellerId || !mongoose.Types.ObjectId.isValid(String(sellerId))) {
+      return res.status(400).json({ status: 'error', message: 'Valid sellerId is required.' });
+    }
+    if (!deliveryAddress?.addressLine1 || !deliveryAddress?.pincode) {
+      return res.status(400).json({ status: 'error', message: 'Complete delivery address and pincode are required.' });
+    }
+
+    const seller = await User.findById(sellerId).select('name sellerStoreAddress').lean();
+    if (!seller) {
+      return res.status(404).json({ status: 'error', message: 'Seller not found.' });
+    }
+
+    const gwId = String(paymentMethod || '').trim().toLowerCase();
+    const gateway = getGatewayById(gwId);
+    const pgConfigDoc = await PaymentGatewayConfig.findOne({ gatewayId: gwId, isEnabled: true }).lean();
+    if (!gateway || !pgConfigDoc) {
+      return res.status(400).json({ status: 'error', message: 'Selected payment method is not available.' });
+    }
+
+    const { resolvedItems, itemsSubtotal, offerDiscountTotal, gstTotal } = await buildCheckoutItems({
+      sellerId,
+      isQuickOrder: Boolean(isQuickOrder),
+      requestedItems: items,
+    });
+
+    const shipping = await resolveShippingForCheckout({
+      seller,
+      deliveryAddress,
+      isQuickOrder: Boolean(isQuickOrder),
+      cartItems: resolvedItems,
+    });
+
+    const selectedMode =
+      shipping.modes.find((m) => String(m._id) === String(shippingModeId)) ||
+      shipping.modes[0] ||
+      null;
+
+    if (!selectedMode) {
+      return res.status(400).json({
+        status: 'error',
+        message: isQuickOrder
+          ? 'Quick delivery is currently unavailable for this location or store timing.'
+          : 'No eligible shipping mode found for this delivery address.',
+      });
+    }
+
+    const couponResult = await resolveCoupon({
+      couponCode,
+      userId: req.user._id,
+      sellerId,
+      itemsSubtotal,
+      resolvedItems,
+    });
+    if (couponCode && couponResult.couponError) {
+      return res.status(400).json({ status: 'error', message: couponResult.couponError });
+    }
+
+    const customerShippingPayable = selectedMode.customerShippingPayable;
+    const grandTotal = Math.max(
+      0,
+      Math.round((itemsSubtotal - couponResult.couponDiscount + customerShippingPayable) * 100) / 100
+    );
+
+    const activeFranchises = await getActiveFranchises();
+    const sellerFranchise = findFranchiseForPoint(
+      seller.sellerStoreAddress?.latitude,
+      seller.sellerStoreAddress?.longitude,
+      activeFranchises
+    );
+
+    const orderNumber = generateOrderNumber();
+
+    const order = await Order.create({
+      orderNumber,
+      userId: req.user._id,
+      sellerId: seller._id,
+      sellerName: seller.sellerStoreAddress?.businessName || seller.name,
+      sellerState: seller.sellerStoreAddress?.state || '',
+      sellerDistrict: seller.sellerStoreAddress?.district || '',
+      franchiseId: sellerFranchise?._id || null,
+      franchiseName: sellerFranchise?.franchiseServiceArea?.name || sellerFranchise?.name || '',
+      isQuickOrder: Boolean(isQuickOrder),
+      items: resolvedItems,
+      deliveryAddress,
+      shippingModeId: selectedMode._id,
+      shippingModeName: selectedMode.shippingName,
+      shippingScope: selectedMode.scope,
+      totalShippingCharge: selectedMode.totalShippingCharge,
+      sellerShippingContribution: selectedMode.sellerShippingContribution,
+      customerShippingPayable,
+      couponId: couponResult.couponId,
+      couponCode: couponResult.couponCode,
+      couponDiscount: couponResult.couponDiscount,
+      itemsSubtotal,
+      offerDiscountTotal,
+      gstTotal,
+      grandTotal,
+      paymentMethod: gwId,
+      paymentStatus: 'pending',
+      orderStatus: 'placed',
+      statusHistory: [
+        {
+          status: 'placed',
+          note: 'Order placed by customer',
+          updatedBy: req.user._id,
+          updatedByRole: 'customer',
+          updatedAt: new Date(),
+        },
+      ],
+    });
+
+    let paymentResult;
+    try {
+      const originUrl = req.headers.origin || `${req.protocol}://${req.get('host')}`;
+      paymentResult = await gateway.handler.initiatePayment({
+        order,
+        user: req.user,
+        config: pgConfigDoc.config || {},
+        originUrl,
+      });
+    } catch (pgError) {
+      await Order.findByIdAndDelete(order._id);
+      throw pgError;
+    }
+
+    order.paymentGatewayOrderId = paymentResult.gatewayOrderId || order.orderNumber;
+    order.paymentSessionId = paymentResult.paymentSessionId || '';
+    order.paymentDetails = paymentResult.raw || {};
+    await order.save();
+
+    for (const item of resolvedItems) {
+      if (item.variantId) {
+        await Product.updateOne(
+          { _id: item.productId, 'variants._id': item.variantId },
+          { $inc: { 'variants.$.stockQuantity': -item.quantity } }
+        );
+      } else {
+        await Product.updateOne(
+          { _id: item.productId, trackInventory: true },
+          { $inc: { stockQuantity: -item.quantity } }
+        );
+      }
+    }
+
+    // Notify Seller & Franchise (if seller is within a franchise's geofenced area)
+    await sendNotification({
+      recipients: [seller._id],
+      actorId: req.user._id,
+      type: 'order_placed',
+      title: `New Order Received: ${order.orderNumber}`,
+      message: `${req.user.name || 'A customer'} placed a ₹${order.grandTotal} order (${resolvedItems.length} item(s)).`,
+      entityType: 'Order',
+      entityId: order._id,
+      actionUrl: `#admin-order/${order._id}`,
+    });
+
+    if (sellerFranchise?._id) {
+      await sendNotification({
+        recipients: [sellerFranchise._id],
+        actorId: req.user._id,
+        type: 'order_placed_franchise',
+        title: `New Order in Your Zone: ${order.orderNumber}`,
+        message: `Order ${order.orderNumber} (₹${order.grandTotal}) was placed with ${order.sellerName} in your franchise area.`,
+        entityType: 'Order',
+        entityId: order._id,
+        actionUrl: `#admin-order/${order._id}`,
+      });
+    }
+
+    return res.status(201).json({
+      status: 'success',
+      message: 'Order placed successfully.',
+      data: {
+        order,
+        payment: paymentResult,
+      },
+    });
+  } catch (error) {
+    console.error('createOrder Error:', error);
+    return res.status(error.statusCode || 500).json({
+      status: 'error',
+      message: error.message || 'Failed to place order.',
+    });
+  }
+};
+
+/**
+ * POST /api/orders/:id/verify-payment
+ */
+exports.verifyOrderPayment = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ status: 'error', message: 'Invalid order ID.' });
+    }
+
+    const order = await Order.findById(id);
+    if (!order) {
+      return res.status(404).json({ status: 'error', message: 'Order not found.' });
+    }
+
+    if (String(order.userId) !== String(req.user._id)) {
+      return res.status(403).json({ status: 'error', message: 'Unauthorized to verify this order.' });
+    }
+
+    const gateway = getGatewayById(order.paymentMethod);
+    const pgConfigDoc = await PaymentGatewayConfig.findOne({ gatewayId: order.paymentMethod }).lean();
+    if (!gateway) {
+      return res.status(400).json({ status: 'error', message: 'Payment gateway module not found.' });
+    }
+
+    const verification = await gateway.handler.verifyPayment({
+      order,
+      config: pgConfigDoc?.config || {},
+    });
+
+    order.paymentStatus = verification.paymentStatus;
+    order.paymentDetails = verification.raw || {};
+    if (verification.verified && order.orderStatus === 'placed') {
+      order.orderStatus = 'confirmed';
+      order.statusHistory.push({
+        status: 'confirmed',
+        note: 'Online payment verified',
+        updatedBy: req.user._id,
+        updatedByRole: 'system',
+        updatedAt: new Date(),
+      });
+    }
+    await order.save();
+
+    return res.status(200).json({
+      status: 'success',
+      data: order,
+      verified: verification.verified,
+    });
+  } catch (error) {
+    console.error('verifyOrderPayment Error:', error);
+    return res.status(error.statusCode || 500).json({
+      status: 'error',
+      message: error.message || 'Failed to verify payment.',
+    });
+  }
+};
+
+/**
+ * GET /api/orders/my
+ */
+exports.getMyOrders = async (req, res) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.max(1, Math.min(50, parseInt(req.query.limit, 10) || 15));
+
+    const filter = { userId: req.user._id };
+    const [items, total] = await Promise.all([
+      Order.find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit),
+      Order.countDocuments(filter),
+    ]);
+
+    return res.status(200).json({
+      status: 'success',
+      data: items,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  } catch (error) {
+    console.error('getMyOrders Error:', error);
+    return res.status(500).json({ status: 'error', message: 'Failed to load orders.' });
+  }
+};
+
+/**
+ * POST /api/orders/:id/cancel (Customer self-service cancel)
+ */
+exports.cancelMyOrder = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ status: 'error', message: 'Invalid order ID.' });
+    }
+
+    const order = await Order.findById(id);
+    if (!order) {
+      return res.status(404).json({ status: 'error', message: 'Order not found.' });
+    }
+
+    if (String(order.userId) !== String(req.user._id)) {
+      return res.status(403).json({ status: 'error', message: 'You can only cancel your own orders.' });
+    }
+
+    if (!['placed', 'confirmed', 'packed'].includes(order.orderStatus)) {
+      return res.status(400).json({
+        status: 'error',
+        message: `Order cannot be cancelled once it is ${order.orderStatus}.`,
+      });
+    }
+
+    const reason = String(req.body?.note || 'Cancelled by customer').trim();
+    order.orderStatus = 'cancelled';
+    order.statusHistory.push({
+      status: 'cancelled',
+      note: reason,
+      updatedBy: req.user._id,
+      updatedByRole: 'customer',
+      updatedAt: new Date(),
+    });
+    await order.save();
+    await restoreOrderStock(order);
+
+    const notifyTargets = [order.sellerId, order.franchiseId].filter(Boolean);
+    await sendNotification({
+      recipients: notifyTargets,
+      actorId: req.user._id,
+      type: 'order_cancelled',
+      title: `Order Cancelled: ${order.orderNumber}`,
+      message: `Customer cancelled order ${order.orderNumber}. Reason: ${reason}`,
+      entityType: 'Order',
+      entityId: order._id,
+      actionUrl: `#admin-order/${order._id}`,
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Order cancelled successfully.',
+      data: order,
+    });
+  } catch (error) {
+    console.error('cancelMyOrder Error:', error);
+    return res.status(500).json({ status: 'error', message: 'Failed to cancel order.' });
+  }
+};
+
+/**
+ * GET /api/orders (Management: paginated + search + filters + role/jurisdiction scoping)
+ */
+exports.getOrders = async (req, res) => {
+  try {
+    const role = getEffectiveRole(req);
+    if (!ORDER_MANAGER_ROLES.includes(role)) {
+      return res.status(403).json({ status: 'error', message: 'Forbidden.' });
+    }
+
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.max(1, Math.min(100, parseInt(req.query.limit, 10) || 15));
+    const search = String(req.query.search || '').trim();
+    const orderStatus = String(req.query.orderStatus || '').trim().toLowerCase();
+    const paymentStatus = String(req.query.paymentStatus || '').trim().toLowerCase();
+    const isQuickOrder = req.query.isQuickOrder;
+
+    const accessFilter = await buildOrderAccessFilter(req);
+    const conditions = [];
+    if (Object.keys(accessFilter).length > 0) conditions.push(accessFilter);
+
+    if (orderStatus && orderStatus !== 'all') {
+      conditions.push({ orderStatus });
+    }
+    if (paymentStatus && paymentStatus !== 'all') {
+      conditions.push({ paymentStatus });
+    }
+    if (isQuickOrder === 'true') {
+      conditions.push({ isQuickOrder: true });
+    } else if (isQuickOrder === 'false') {
+      conditions.push({ isQuickOrder: false });
+    }
+
+    if (search) {
+      const regex = new RegExp(escapeRegex(search), 'i');
+      conditions.push({
+        $or: [
+          { orderNumber: regex },
+          { sellerName: regex },
+          { 'deliveryAddress.fullName': regex },
+          { 'deliveryAddress.phone': regex },
+          { 'deliveryAddress.pincode': regex },
+          { 'items.name': regex },
+          { couponCode: regex },
+        ],
+      });
+    }
+
+    const filter = conditions.length > 0 ? { $and: conditions } : {};
+
+    const [items, total] = await Promise.all([
+      Order.find(filter)
+        .populate('userId', 'name email mobile')
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit),
+      Order.countDocuments(filter),
+    ]);
+
+    return res.status(200).json({
+      status: 'success',
+      data: items,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  } catch (error) {
+    console.error('getOrders Error:', error);
+    return res.status(500).json({ status: 'error', message: 'Failed to load orders.' });
+  }
+};
+
+/**
+ * GET /api/orders/:id
+ */
+exports.getOrderById = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ status: 'error', message: 'Invalid order ID.' });
+    }
+
+    const order = await Order.findById(id)
+      .populate('userId', 'name email mobile')
+      .populate('sellerId', 'name email mobile sellerStoreAddress')
+      .populate('shippingModeId', 'shippingName shippingTime deliveryTime scope')
+      .populate('statusHistory.updatedBy', 'name');
+
+    if (!order) {
+      return res.status(404).json({ status: 'error', message: 'Order not found.' });
+    }
+
+    const allowed = await canAccessOrder(req, order);
+    if (!allowed) {
+      return res.status(403).json({ status: 'error', message: 'You do not have permission to view this order.' });
+    }
+
+    return res.status(200).json({ status: 'success', data: order });
+  } catch (error) {
+    console.error('getOrderById Error:', error);
+    return res.status(500).json({ status: 'error', message: 'Failed to retrieve order details.' });
+  }
+};
+
+/**
+ * PATCH /api/orders/:id/status
+ * Approve, Reject, or Update order status; appends to timeline and notifies customer.
+ */
+exports.updateOrderStatus = async (req, res) => {
+  try {
+    const role = getEffectiveRole(req);
+    if (!ORDER_MANAGER_ROLES.includes(role)) {
+      return res.status(403).json({ status: 'error', message: 'Forbidden.' });
+    }
+
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ status: 'error', message: 'Invalid order ID.' });
+    }
+
+    const order = await Order.findById(id);
+    if (!order) {
+      return res.status(404).json({ status: 'error', message: 'Order not found.' });
+    }
+
+    const allowed = await canAccessOrder(req, order);
+    if (!allowed) {
+      return res.status(403).json({ status: 'error', message: 'You do not have permission to update this order.' });
+    }
+
+    const nextStatus = String(req.body?.orderStatus || '').trim().toLowerCase();
+    const validStatuses = ['placed', 'confirmed', 'packed', 'shipped', 'delivered', 'rejected', 'cancelled'];
+    if (!validStatuses.includes(nextStatus)) {
+      return res.status(400).json({ status: 'error', message: 'Invalid order status.' });
+    }
+
+    const prevStatus = order.orderStatus;
+    const note = String(req.body?.note || '').trim() || `Order marked as ${nextStatus}`;
+
+    order.orderStatus = nextStatus;
+    if (req.body?.paymentStatus && ['pending', 'paid', 'failed', 'refunded'].includes(req.body.paymentStatus)) {
+      order.paymentStatus = req.body.paymentStatus;
+    }
+
+    order.statusHistory.push({
+      status: nextStatus,
+      note,
+      updatedBy: req.user._id,
+      updatedByRole: role,
+      updatedAt: new Date(),
+    });
+
+    await order.save();
+
+    if (
+      ['rejected', 'cancelled'].includes(nextStatus) &&
+      !['rejected', 'cancelled'].includes(prevStatus)
+    ) {
+      await restoreOrderStock(order);
+    }
+
+    // Notify customer on every order status update
+    await sendNotification({
+      recipients: [order.userId],
+      actorId: req.user._id,
+      type: 'order_status_updated',
+      title: `Order ${order.orderNumber} ${nextStatus.toUpperCase()}`,
+      message: `Your order ${order.orderNumber} is now ${nextStatus}. ${note}`,
+      entityType: 'Order',
+      entityId: order._id,
+      actionUrl: '#orders',
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: `Order updated to ${nextStatus}.`,
+      data: order,
+    });
+  } catch (error) {
+    console.error('updateOrderStatus Error:', error);
+    return res.status(500).json({ status: 'error', message: 'Failed to update order status.' });
+  }
+};
+
+exports.ORDER_MANAGER_ROLES = ORDER_MANAGER_ROLES;

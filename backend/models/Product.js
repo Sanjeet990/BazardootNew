@@ -273,10 +273,40 @@ const ProductSchema = new mongoose.Schema(
       default: [],
     },
 
-    // Shipping
+    // Shipping & Package Dimensions
+    weight: {
+      type: Number,
+      min: [0, 'Weight cannot be negative'],
+      default: 500,
+    },
+    weightUnit: {
+      type: String,
+      enum: ['g', 'kg'],
+      default: 'g',
+    },
+    length: {
+      type: Number,
+      min: [0, 'Length cannot be negative'],
+      default: 15,
+    },
+    width: {
+      type: Number,
+      min: [0, 'Width cannot be negative'],
+      default: 12,
+    },
+    height: {
+      type: Number,
+      min: [0, 'Height cannot be negative'],
+      default: 8,
+    },
     isFreeShipping: {
       type: Boolean,
       default: false,
+    },
+    sellerShippingContribution: {
+      type: Number,
+      min: [0, 'Seller shipping contribution cannot be negative'],
+      default: 0,
     },
     shippingCharge: {
       type: Number,

@@ -120,9 +120,14 @@ function SliderWidget({ widget, onOpenLink }) {
 function ProductCard({ product, onSelect }) {
   const hasVariants = product.hasVariants && Array.isArray(product.variants) && product.variants.length > 0;
   const firstVar = hasVariants ? product.variants[0] : null;
-  const mrp = firstVar ? firstVar.mrp : product.mrp;
-  const price = firstVar ? firstVar.sellingPrice : product.sellingPrice;
+  const baseMrp = firstVar ? firstVar.mrp : product.mrp;
+  const basePrice = firstVar ? firstVar.sellingPrice : product.sellingPrice;
+  const price = firstVar ? (firstVar.effectivePrice ?? firstVar.offerPrice ?? firstVar.sellingPrice) : (product.effectivePrice ?? product.offerPrice ?? product.sellingPrice);
+  const mrp = baseMrp > price ? baseMrp : basePrice;
   const discountPct = mrp > 0 && price < mrp ? Math.round(((mrp - price) / mrp) * 100) : 0;
+  const offerApplied = Boolean(product.offerApplied || firstVar?.offerApplied || price < basePrice);
+  const offer = product.offerId && typeof product.offerId === 'object' ? product.offerId : null;
+  const offerName = offerApplied ? (offer?.name || '') : '';
   const imgSrc = getMediaUrl(firstVar?.image || product.coverImage);
 
   return (
@@ -148,6 +153,7 @@ function ProductCard({ product, onSelect }) {
             {discountPct}% OFF
           </span>
         )}
+
       </div>
       <div className="p-3 flex-1 flex flex-col justify-between space-y-1.5">
         <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white line-clamp-2">
@@ -159,6 +165,11 @@ function ProductCard({ product, onSelect }) {
             <span className="text-[11px] text-slate-400 line-through">₹{mrp}</span>
           )}
         </div>
+        {offerName && (
+          <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400 truncate">
+            {offerName}
+          </p>
+        )}
       </div>
     </button>
   );

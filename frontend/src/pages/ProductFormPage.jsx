@@ -133,7 +133,12 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
   const [variants, setVariants] = useState([]);
   const [specifications, setSpecifications] = useState([]);
 
-  // Shipping
+  // Shipping & Package Dimensions
+  const [weight, setWeight] = useState('500');
+  const [weightUnit, setWeightUnit] = useState('g');
+  const [length, setLength] = useState('15');
+  const [width, setWidth] = useState('12');
+  const [height, setHeight] = useState('8');
   const [isFreeShipping, setIsFreeShipping] = useState(false);
   const [shippingCharge, setShippingCharge] = useState('0');
 
@@ -238,8 +243,13 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
             );
             setSpecifications(Array.isArray(p.specifications) ? p.specifications : []);
 
+            setWeight(String(p.weight ?? 500));
+            setWeightUnit(p.weightUnit || 'g');
+            setLength(String(p.length ?? 15));
+            setWidth(String(p.width ?? 12));
+            setHeight(String(p.height ?? 8));
             setIsFreeShipping(Boolean(p.isFreeShipping));
-            setShippingCharge(String(p.shippingCharge ?? 0));
+            setShippingCharge(String(p.sellerShippingContribution ?? p.shippingCharge ?? 0));
 
             setCountryOfOrigin(p.countryOfOrigin || 'India');
             setIsReturnable(p.isReturnable !== undefined ? Boolean(p.isReturnable) : true);
@@ -500,7 +510,13 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
               })
           : [],
         specifications: specifications.filter((s) => s.key?.trim() && s.value?.trim()),
+        weight: Number(weight) || 500,
+        weightUnit,
+        length: Number(length) || 15,
+        width: Number(width) || 12,
+        height: Number(height) || 8,
         isFreeShipping,
+        sellerShippingContribution: Number(shippingCharge) || 0,
         shippingCharge: Number(shippingCharge) || 0,
         countryOfOrigin: countryOfOrigin.trim() || 'India',
         isReturnable,
@@ -1646,9 +1662,72 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
         {/* STEP 5: Shipping */}
         {currentStep === 4 && (
           <div className={cardCls}>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
               <div>
-                <label className={labelCls}>Fixed Shipping Charge (₹)</label>
+                <label className={labelCls}>Weight (Default 500)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={weight}
+                  onChange={(e) => setWeight(e.target.value)}
+                  disabled={!isEditing}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Weight Unit</label>
+                <select
+                  value={weightUnit}
+                  onChange={(e) => setWeightUnit(e.target.value)}
+                  disabled={!isEditing}
+                  className={inputCls}
+                >
+                  <option value="g">Grams (g)</option>
+                  <option value="kg">Kilograms (kg)</option>
+                </select>
+              </div>
+              <div>
+                <label className={labelCls}>Length (cm)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={length}
+                  onChange={(e) => setLength(e.target.value)}
+                  disabled={!isEditing}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Width (cm)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={width}
+                  onChange={(e) => setWidth(e.target.value)}
+                  disabled={!isEditing}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Height (cm)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={height}
+                  onChange={(e) => setHeight(e.target.value)}
+                  disabled={!isEditing}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div>
+                <label className={labelCls}>Seller Shipping Charge Contribution (₹)</label>
                 <input
                   type="number"
                   step="0.01"
@@ -1658,17 +1737,29 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
                   disabled={!isEditing || isFreeShipping}
                   className={inputCls}
                 />
+                {!isFreeShipping && Number(shippingCharge || 0) === 0 && (
+                  <p className="mt-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
+                    Warning: 0 contribution means the customer will have to pay the full shipping charge.
+                  </p>
+                )}
               </div>
-              <label className="inline-flex items-center space-x-2 pt-5 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                <input
-                  type="checkbox"
-                  checked={isFreeShipping}
-                  onChange={(e) => setIsFreeShipping(e.target.checked)}
-                  disabled={!isEditing}
-                  className="w-4 h-4 rounded text-sky-600"
-                />
-                <span>Free Shipping</span>
-              </label>
+              <div className="pt-6 space-y-1.5">
+                <label className="inline-flex items-center space-x-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={isFreeShipping}
+                    onChange={(e) => setIsFreeShipping(e.target.checked)}
+                    disabled={!isEditing}
+                    className="w-4 h-4 rounded text-sky-600"
+                  />
+                  <span>Free Shipping (100% borne by seller)</span>
+                </label>
+                {isFreeShipping && (
+                  <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                    100% of the shipping charge will be levied to the seller during payout.
+                  </p>
+                )}
+              </div>
             </div>
           </div>
         )}

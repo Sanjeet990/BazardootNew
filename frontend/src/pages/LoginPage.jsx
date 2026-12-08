@@ -20,7 +20,8 @@ import {
   User as UserIcon,
   Ticket,
   HelpCircle,
-  PlayCircle
+  PlayCircle,
+  ShoppingBag
 } from 'lucide-react';
 import { useAuth } from '../atoms/authAtom';
 import { setPageMeta } from '../utils/seo';
@@ -305,6 +306,27 @@ export default function LoginPage({ onBackToHome, onLoginSuccess, onNavigate }) 
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <button
+            type="button"
+            onClick={() => (onNavigate ? onNavigate('orders') : null)}
+            className="group text-left bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm p-5 hover:border-sky-400 dark:hover:border-sky-700 transition-all"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start space-x-3.5">
+                <div className="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <ShoppingBag className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">My Orders</h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                    Track your orders, shipping status, and payment history.
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-sky-500 mt-1 shrink-0 transition-colors" />
+            </div>
+          </button>
+
           <button
             type="button"
             onClick={() => (onNavigate ? onNavigate('my-addresses') : null)}

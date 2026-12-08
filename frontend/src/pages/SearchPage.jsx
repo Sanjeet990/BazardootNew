@@ -242,7 +242,11 @@ export default function SearchPage({ query = '', deliveryLocation = null, onSele
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 md:gap-4">
               {products.map((item) => {
                 const thumb = getImageUrl(item.coverImage);
-                const discountPct = item.mrp > item.sellingPrice ? Math.round(((item.mrp - item.sellingPrice) / item.mrp) * 100) : 0;
+                const itemPrice = item.effectivePrice ?? item.offerPrice ?? item.sellingPrice;
+                const discountPct = item.mrp > itemPrice ? Math.round(((item.mrp - itemPrice) / item.mrp) * 100) : 0;
+                const offerApplied = Boolean(item.offerApplied || itemPrice < (item.sellingPrice ?? itemPrice));
+                const offer = item.offerId && typeof item.offerId === 'object' ? item.offerId : null;
+                const offerName = offerApplied ? (offer?.name || '') : '';
                 const dist = typeof item.distanceKm === 'number' ? item.distanceKm : null;
                 return (
                   <button
@@ -254,6 +258,7 @@ export default function SearchPage({ query = '', deliveryLocation = null, onSele
                     <div className="w-full h-28 md:h-36 rounded-lg bg-slate-100 dark:bg-slate-800/70 flex items-center justify-center relative mb-2.5 overflow-hidden">
                       {thumb ? <img src={thumb} alt={item.name} className="w-full h-full object-cover" /> : <Package className="w-9 h-9 text-slate-400" />}
                       {discountPct > 0 && <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-600 text-white">{discountPct}% OFF</span>}
+
                       {item.isQuickProduct && <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-600 text-white inline-flex items-center gap-0.5"><Zap className="w-2.5 h-2.5" /><span>Quick</span></span>}
                     </div>
                     <div className="space-y-1">
@@ -261,9 +266,10 @@ export default function SearchPage({ query = '', deliveryLocation = null, onSele
                       <h3 className="text-[13px] md:text-sm font-bold text-slate-900 dark:text-white leading-snug line-clamp-2">{item.name}</h3>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{item.sellerId?.sellerStoreAddress?.businessName || item.sellerName || ''}</p>
                       <div className="pt-1 flex items-baseline space-x-1.5">
-                        <span className="text-sm md:text-base font-extrabold text-slate-900 dark:text-white">₹{item.sellingPrice}</span>
-                        {item.mrp > item.sellingPrice && <span className="text-[11px] line-through text-slate-400">₹{item.mrp}</span>}
+                        <span className="text-sm md:text-base font-extrabold text-slate-900 dark:text-white">₹{itemPrice}</span>
+                        {item.mrp > itemPrice && <span className="text-[11px] line-through text-slate-400">₹{item.mrp}</span>}
                       </div>
+                      {offerName && <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400 truncate">{offerName}</p>}
                       <div className="flex items-center justify-between gap-2 pt-0.5">
                         {dist != null ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"><MapPin className="w-3 h-3" />{dist < 1 ? `${Math.round(dist * 1000)} m` : `${dist.toFixed(1)} km`} away</span>

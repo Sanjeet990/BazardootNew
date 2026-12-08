@@ -1,0 +1,16 @@
+{
+  "id": "cod",
+  "name": "Cash on Delivery (COD)",
+  "description": "Pay with cash or UPI at the time of delivery.",
+  "type": "offline",
+  "fields": [
+    {
+      "key": "maxOrderAmount",
+      "label": "Maximum COD Order Amount (₹, 0 = Unlimited)",
+      "type": "number",
+      "required": false,
+      "default": 0,
+      "placeholder": "0"
+    }
+  ]
+}

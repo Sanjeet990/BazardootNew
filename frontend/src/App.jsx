@@ -37,6 +37,7 @@ import { useAuth } from './atoms/authAtom';
 import { useMobileSidebar } from './atoms/dashboardUiAtom';
 import { useNotificationSync } from './atoms/notificationAtom';
 import { useDeliveryLocation } from './atoms/locationAtom';
+import { useCart } from './atoms/cartAtom';
 import DeliveryLocationModal, { resolveCoordinatesToLocation } from './components/DeliveryLocationModal';
 import ThemeToggleFAB from './components/ThemeToggleFAB';
 import GoogleTranslateProvider from './components/GoogleTranslateProvider';
@@ -62,6 +63,9 @@ import StorefrontCatalog from './components/StorefrontCatalog';
 import HomepageRenderer from './components/HomepageRenderer';
 import StorefrontProductPage from './pages/StorefrontProductPage';
 import StorefrontSellerPage from './pages/StorefrontSellerPage';
+import CartPage from './pages/CartPage';
+import CheckoutPage from './pages/CheckoutPage';
+import OrdersPage from './pages/OrdersPage';
 import { setPageMeta } from './utils/seo';
 import apiClient from './utils/apiClient';
 import { ToastContainer, toast } from 'react-toastify';
@@ -168,6 +172,39 @@ function parseHash(hash) {
       hubId: null,
       shippingModeId: null,
       searchQuery: q,
+    };
+  }
+  if (clean.startsWith('admin-order/')) {
+    return {
+      tab: 'admin-order',
+      menuId: null,
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: null,
+      adminOrderId: parts[1] || '',
+    };
+  }
+  if (clean.startsWith('checkout/')) {
+    return {
+      tab: 'checkout',
+      menuId: null,
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: null,
+      checkoutGroupKey: decodeURIComponent(parts.slice(1).join('/') || ''),
+    };
+  }
+  if (clean.startsWith('order-payment/')) {
+    return {
+      tab: 'orders',
+      menuId: null,
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: null,
+      verifyOrderId: parts[1]?.split('?')[0] || '',
     };
   }
   if (clean.startsWith('seller/')) {
@@ -292,6 +329,7 @@ function parseHash(hash) {
       'home',
       'categories',
       'cart',
+      'orders',
       'profile',
       'login',
       'dashboard',
@@ -327,6 +365,7 @@ function AppContent() {
   const { user, activeRole, switchRole, isBanned, bannedMessage, clearBanned, logout } = useAuth();
   const { theme, setTheme, toggleTheme } = useTheme();
   const { location: deliveryLocation, setLocation: setDeliveryLocation } = useDeliveryLocation();
+  const { totalCount: cartCount } = useCart();
   const [locationModalOpen, setLocationModalOpen] = useState(false);
   const [headerSearch, setHeaderSearch] = useState('');
   const [locationAttempted, setLocationAttempted] = useState(false);
@@ -383,7 +422,7 @@ function AppContent() {
 
     // Dashboard detail sub-pages (users, hubs, roles, shipping modes) also get
     // their own deep links so they can be shared/bookmarked and survive reload.
-    const detailPrefixes = ['home?previewHomepage=', 'home?previewHeaderMenu=', 'user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/', 'units/', 'categories/', 'catalog/', 'search', 'products/', 'product/', 'seller/', 'commission/', 'gst/', 'offer/', 'coupon/'];
+    const detailPrefixes = ['home?previewHomepage=', 'home?previewHeaderMenu=', 'user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/', 'units/', 'categories/', 'catalog/', 'search', 'products/', 'product/', 'seller/', 'checkout/', 'order-payment/', 'admin-order/', 'commission/', 'gst/', 'offer/', 'coupon/'];
     if (typeof tab === 'string' && detailPrefixes.some((prefix) => tab.startsWith(prefix))) {
       const nextInfo = parseHash(`#${tab}`);
       setRouteInfo(nextInfo);
@@ -479,7 +518,7 @@ function AppContent() {
       }
     }
 
-    const isDashboardRoute = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'commission', 'gst', 'offer', 'coupon'].includes(activeTab);
+    const isDashboardRoute = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'admin-order', 'commission', 'gst', 'offer', 'coupon'].includes(activeTab);
 
     // If not logged in and attempting to access dashboard or governance pages, redirect to login
     if (!user && isDashboardRoute) {
@@ -644,7 +683,7 @@ function AppContent() {
     { id: 'home', label: 'Home', icon: Home },
     { id: 'categories', label: 'Categories', icon: Grid },
     ...(isManagementActive ? [{ id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard }] : []),
-    ...(!isDashboardRouteView ? [{ id: 'cart', label: 'Cart', icon: ShoppingBag, badge: '0' }] : []),
+    ...(!isDashboardRouteView ? [{ id: 'cart', label: 'Cart', icon: ShoppingBag, badge: String(cartCount) }] : []),
     { id: user ? 'profile' : 'login', label: user ? 'Profile' : 'Sign In', icon: user ? User : LogIn },
   ];
 
@@ -738,7 +777,7 @@ function AppContent() {
                   >
                     <ShoppingBag className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                     <span>Cart</span>
-                    <span className="bg-sky-600 text-white text-xs px-1.5 py-0.2 rounded-full font-bold">0</span>
+                    <span className="bg-sky-600 text-white text-xs px-1.5 py-0.2 rounded-full font-bold">{cartCount}</span>
                   </button>
                 </>
               )}
@@ -967,7 +1006,7 @@ function AppContent() {
               toast.info('You have been signed out.');
             }}
           />
-        ) : ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'products', 'commission', 'gst', 'offer', 'coupon'].includes(activeTab) ? (
+        ) : ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'products', 'admin-order', 'commission', 'gst', 'offer', 'coupon'].includes(activeTab) ? (
           <DashboardPage
             onNavigate={navigateTo}
             viewingMenuId={activeTab === 'dashboard' ? routeInfo.menuId || null : null}
@@ -977,6 +1016,7 @@ function AppContent() {
             viewingUnitId={activeTab === 'units' ? routeInfo.unitId : null}
             viewingCategoryId={activeTab === 'category-detail' ? routeInfo.categoryId : null}
             viewingProductId={activeTab === 'products' ? routeInfo.productId : null}
+            viewingOrderId={activeTab === 'admin-order' ? routeInfo.adminOrderId : null}
             viewingCommissionId={activeTab === 'commission' ? routeInfo.commissionId : null}
             viewingGstId={activeTab === 'gst' ? routeInfo.gstId : null}
             viewingOfferId={activeTab === 'offer' ? routeInfo.offerId : null}
@@ -1010,6 +1050,24 @@ function AppContent() {
             }
             onBackToHome={() => navigateTo('home')}
           />
+        ) : activeTab === 'cart' ? (
+          <CartPage
+            onBackToStore={() => navigateTo('categories')}
+            onCheckoutGroup={(gk) => navigateTo(`checkout/${encodeURIComponent(gk)}`)}
+            onSelectProduct={(p) => navigateTo(`product/${p.slug || p._id}`)}
+            onRequireLogin={() => navigateTo('login')}
+          />
+        ) : activeTab === 'checkout' ? (
+          <CheckoutPage
+            groupKey={routeInfo.checkoutGroupKey}
+            onBackToCart={() => navigateTo('cart')}
+            onOrderSuccess={() => navigateTo('orders')}
+          />
+        ) : activeTab === 'orders' ? (
+          <OrdersPage
+            verifyOrderId={routeInfo.verifyOrderId || ''}
+            onBackToStore={() => navigateTo('home')}
+          />
         ) : activeTab === 'seller-store' ? (
           <StorefrontSellerPage
             sellerId={routeInfo.sellerStoreId}
@@ -1023,6 +1081,8 @@ function AppContent() {
             onSelectCategory={(categoryId) => navigateTo(categoryId ? `catalog/${categoryId}` : 'categories')}
             onSelectSeller={(sid) => sid && navigateTo(`seller/${sid}`)}
             onSelectProduct={(p) => navigateTo(`product/${p.slug || p._id}`)}
+            onGoToCart={() => navigateTo('cart')}
+            onCheckoutGroup={(gk) => navigateTo(user ? `checkout/${encodeURIComponent(gk)}` : 'login')}
           />
         ) : activeTab === 'search' ? (
           <SearchPage

@@ -15,6 +15,7 @@ import {
   Store,
 } from 'lucide-react';
 import apiClient from '../utils/apiClient';
+import { useDeliveryLocation } from '../atoms/locationAtom';
 
 export default function StorefrontCatalog({
   compact = false,
@@ -25,6 +26,7 @@ export default function StorefrontCatalog({
   onSeeAll,
   onSelectProduct,
 }) {
+  const { location: deliveryLocation } = useDeliveryLocation();
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -67,6 +69,8 @@ export default function StorefrontCatalog({
           categoryId: selectedCategoryId,
           sellerId,
           isQuickProduct: quickOnly ? 'true' : '',
+          lat: deliveryLocation?.latitude ?? '',
+          lng: deliveryLocation?.longitude ?? '',
         },
       });
       setProducts(res.data?.data || []);
@@ -78,7 +82,7 @@ export default function StorefrontCatalog({
     } finally {
       setLoading(false);
     }
-  }, [compact, page, search, selectedCategoryId, sellerId, quickOnly]);
+  }, [compact, page, search, selectedCategoryId, sellerId, quickOnly, deliveryLocation?.latitude, deliveryLocation?.longitude]);
 
   useEffect(() => {
     fetchProducts();
@@ -102,8 +106,10 @@ export default function StorefrontCatalog({
     if (!activeProduct) return null;
     const hasVariants = activeProduct.hasVariants && Array.isArray(activeProduct.variants) && activeProduct.variants.length > 0;
     const activeVariant = hasVariants ? activeProduct.variants[selectedVariantIdx] || activeProduct.variants[0] : null;
-    const displayMrp = activeVariant ? activeVariant.mrp : activeProduct.mrp;
-    const displayPrice = activeVariant ? activeVariant.sellingPrice : activeProduct.sellingPrice;
+    const baseMrp = activeVariant ? activeVariant.mrp : activeProduct.mrp;
+    const baseSellingPrice = activeVariant ? activeVariant.sellingPrice : activeProduct.sellingPrice;
+    const displayPrice = activeVariant ? (activeVariant.effectivePrice ?? activeVariant.offerPrice ?? activeVariant.sellingPrice) : (activeProduct.effectivePrice ?? activeProduct.offerPrice ?? activeProduct.sellingPrice);
+    const displayMrp = baseMrp > displayPrice ? baseMrp : baseSellingPrice;
     const displayStock = activeVariant ? activeVariant.stockQuantity : activeProduct.stockQuantity;
     const displaySku = activeVariant?.sku || activeProduct.sku;
     const discountPct = displayMrp > 0 && displayPrice < displayMrp
@@ -226,7 +232,7 @@ export default function StorefrontCatalog({
                         >
                           <div>{v.name}</div>
                           <div className={`text-[10px] ${active ? 'text-sky-100' : 'text-slate-400'}`}>
-                            ₹{v.sellingPrice} • {v.stockQuantity > 0 ? `${v.stockQuantity} in stock` : 'Out of stock'}
+                            ₹{v.effectivePrice ?? v.offerPrice ?? v.sellingPrice} • {v.stockQuantity > 0 ? `${v.stockQuantity} in stock` : 'Out of stock'}
                           </div>
                         </button>
                       );
@@ -429,10 +435,14 @@ export default function StorefrontCatalog({
           {products.map((item) => {
             const thumb = getImageUrl(item.coverImage);
             const hasVariants = item.hasVariants && item.variants?.length > 0;
+            const itemPrice = item.effectivePrice ?? item.offerPrice ?? item.sellingPrice;
             const discountPct =
-              item.mrp > item.sellingPrice
-                ? Math.round(((item.mrp - item.sellingPrice) / item.mrp) * 100)
+              item.mrp > itemPrice
+                ? Math.round(((item.mrp - itemPrice) / item.mrp) * 100)
                 : 0;
+            const offerApplied = Boolean(item.offerApplied || itemPrice < (item.sellingPrice ?? itemPrice));
+            const offer = item.offerId && typeof item.offerId === 'object' ? item.offerId : null;
+            const offerName = offerApplied ? (offer?.name || '') : '';
 
             return (
               <button
@@ -452,6 +462,7 @@ export default function StorefrontCatalog({
                       {discountPct}% OFF
                     </span>
                   )}
+
                   {item.isQuickProduct && (
                     <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-600 text-white inline-flex items-center space-x-0.5">
                       <Zap className="w-2.5 h-2.5" />
@@ -477,12 +488,15 @@ export default function StorefrontCatalog({
                   </p>
                   <div className="pt-1 flex items-baseline space-x-1.5">
                     <span className="text-sm md:text-base font-extrabold text-slate-900 dark:text-white">
-                      ₹{item.sellingPrice}
+                      ₹{itemPrice}
                     </span>
-                    {item.mrp > item.sellingPrice && (
+                    {item.mrp > itemPrice && (
                       <span className="text-[11px] line-through text-slate-400">₹{item.mrp}</span>
                     )}
                   </div>
+                  {offerName && (
+                    <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400 truncate">{offerName}</p>
+                  )}
                 </div>
               </button>
             );

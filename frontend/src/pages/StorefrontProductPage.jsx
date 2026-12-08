@@ -22,10 +22,12 @@ import {
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 import { useAuth } from '../atoms/authAtom';
+import { useCart, getCartGroupKey } from '../atoms/cartAtom';
 import { setPageMeta } from '../utils/seo';
 
-export default function StorefrontProductPage({ productId, onBack, onSelectCategory, onSelectSeller, onSelectProduct }) {
+export default function StorefrontProductPage({ productId, onBack, onSelectCategory, onSelectSeller, onSelectProduct, onGoToCart, onCheckoutGroup }) {
   const { user } = useAuth();
+  const { addToCart } = useCart();
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
@@ -215,16 +217,59 @@ export default function StorefrontProductPage({ productId, onBack, onSelectCateg
     );
   }
 
-  const displayMrp = activeVariant ? activeVariant.mrp : product.mrp;
-  const displayPrice = activeVariant ? activeVariant.sellingPrice : product.sellingPrice;
+  const baseMrp = activeVariant ? activeVariant.mrp : product.mrp;
+  const baseSellingPrice = activeVariant ? activeVariant.sellingPrice : product.sellingPrice;
+  const displayPrice = activeVariant
+    ? (activeVariant.effectivePrice ?? activeVariant.offerPrice ?? activeVariant.sellingPrice)
+    : (product.effectivePrice ?? product.offerPrice ?? product.sellingPrice);
   const displayStock = activeVariant ? activeVariant.stockQuantity : product.stockQuantity;
+  const tracksInventory = activeVariant ? (activeVariant.trackInventory !== false) : (product.trackInventory !== false);
+  const outOfStock = tracksInventory && Number(displayStock) <= 0;
   const displaySku = activeVariant?.sku || product.sku;
+  const offerApplied = displayPrice < baseSellingPrice;
+  const referenceMrp = baseMrp > displayPrice ? baseMrp : (baseSellingPrice > displayPrice ? baseSellingPrice : baseMrp);
   const discountPct =
-    displayMrp > 0 && displayPrice < displayMrp
-      ? Math.round(((displayMrp - displayPrice) / displayMrp) * 100)
+    referenceMrp > 0 && displayPrice < referenceMrp
+      ? Math.round(((referenceMrp - displayPrice) / referenceMrp) * 100)
       : 0;
   const minQty = product.minOrderQuantity || 1;
   const maxQty = product.maxOrderQuantity > 0 ? Math.min(product.maxOrderQuantity, displayStock || 99) : displayStock || 99;
+
+  const handleAddToCart = (buyNow = false) => {
+    if (!product) return;
+    if (outOfStock) {
+      toast.error('This product is out of stock.');
+      return;
+    }
+    const item = {
+      productId: product._id,
+      name: product.name,
+      slug: product.slug,
+      image: activeVariant?.images?.[0] || activeVariant?.image || product.coverImage || '',
+      sellerId: product.sellerId?._id || product.sellerId,
+      sellerName: product.sellerId?.sellerStoreAddress?.businessName || product.sellerName || 'Seller',
+      isQuickProduct: Boolean(product.isQuickProduct),
+      variantId: activeVariant ? String(activeVariant._id) : null,
+      variantName: activeVariant ? activeVariant.name : '',
+      mrp: referenceMrp || baseMrp,
+      sellingPrice: displayPrice,
+      gstRate: product.gstRate || 0,
+      isGstInclusive: Boolean(product.isGstInclusive),
+      isFreeShipping: Boolean(product.isFreeShipping),
+      sellerShippingContribution: Number(product.sellerShippingContribution ?? product.shippingCharge ?? 0),
+      weight: product.weight || 500,
+      weightUnit: product.weightUnit || 'g',
+      quantity,
+      maxStock: displayStock || 99,
+    };
+    addToCart(item);
+    if (buyNow) {
+      onCheckoutGroup?.(getCartGroupKey(item));
+    } else {
+      toast.success('Added to cart!');
+      onGoToCart?.();
+    }
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 md:py-6 space-y-6">
@@ -346,9 +391,13 @@ export default function StorefrontProductPage({ productId, onBack, onSelectCateg
                   ₹{displayPrice}
                 </span>
               </div>
-              {displayMrp > displayPrice && (
+              {(referenceMrp > displayPrice || offerApplied) && (
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  M.R.P.: <span className="line-through">₹{displayMrp}</span>
+                  M.R.P.: <span className="line-through">₹{referenceMrp}</span>
+                  {offerApplied && baseMrp > baseSellingPrice && baseSellingPrice !== referenceMrp && (
+                    <span className="ml-2">Price: <span className="line-through">₹{baseSellingPrice}</span></span>
+                  )}
+                  {offerApplied && <span className="ml-2 text-emerald-600 dark:text-emerald-400 font-semibold">Offer applied</span>}
                 </p>
               )}
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -389,7 +438,7 @@ export default function StorefrontProductPage({ productId, onBack, onSelectCateg
                         )}
                         <div>
                           <div>{v.name}</div>
-                          <div className="text-[10px] font-semibold opacity-75">₹{v.sellingPrice}</div>
+                          <div className="text-[10px] font-semibold opacity-75">₹{v.effectivePrice ?? v.offerPrice ?? v.sellingPrice}</div>
                         </div>
                       </button>
                     );
@@ -522,21 +571,21 @@ export default function StorefrontProductPage({ productId, onBack, onSelectCateg
           <div className="space-y-2.5 pt-1">
             <button
               type="button"
-              disabled={displayStock <= 0}
-              onClick={() => toast.info('Cart & Order flow will be connected next!')}
-              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold shadow-sm transition-colors flex items-center justify-center space-x-2 disabled:opacity-50"
+              disabled={outOfStock}
+              onClick={() => handleAddToCart(false)}
+              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold shadow-sm transition-colors flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <ShoppingCart className="w-4 h-4" />
-              <span>Add to Cart</span>
+              <span>{outOfStock ? 'Out of Stock' : 'Add to Cart'}</span>
             </button>
             <button
               type="button"
-              disabled={displayStock <= 0}
-              onClick={() => toast.info('Cart & Order flow will be connected next!')}
-              className="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold shadow-sm transition-colors flex items-center justify-center space-x-2 disabled:opacity-50"
+              disabled={outOfStock}
+              onClick={() => handleAddToCart(true)}
+              className="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold shadow-sm transition-colors flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <ShoppingBag className="w-4 h-4" />
-              <span>Buy Now</span>
+              <span>{outOfStock ? 'Out of Stock' : 'Buy Now'}</span>
             </button>
           </div>
 
@@ -709,7 +758,9 @@ export default function StorefrontProductPage({ productId, onBack, onSelectCateg
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
             {relatedProducts.map((item) => {
               const thumb = getImageUrl(item.coverImage);
-              const pct = item.mrp > item.sellingPrice ? Math.round(((item.mrp - item.sellingPrice) / item.mrp) * 100) : 0;
+              const itemPrice = item.effectivePrice ?? item.offerPrice ?? item.sellingPrice;
+              const itemMrp = item.mrp;
+              const pct = itemMrp > itemPrice ? Math.round(((itemMrp - itemPrice) / itemMrp) * 100) : 0;
               return (
                 <button
                   key={item._id}
@@ -772,7 +823,9 @@ export default function StorefrontProductPage({ productId, onBack, onSelectCateg
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
             {youMayAlsoView.map((item) => {
               const thumb = getImageUrl(item.coverImage);
-              const pct = item.mrp > item.sellingPrice ? Math.round(((item.mrp - item.sellingPrice) / item.mrp) * 100) : 0;
+              const itemPrice = item.effectivePrice ?? item.offerPrice ?? item.sellingPrice;
+              const itemMrp = item.mrp;
+              const pct = itemMrp > itemPrice ? Math.round(((itemMrp - itemPrice) / itemMrp) * 100) : 0;
               return (
                 <button
                   key={item._id}

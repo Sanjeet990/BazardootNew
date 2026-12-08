@@ -1,0 +1,30 @@
+{
+  "id": "cashfree",
+  "name": "Cashfree Payments",
+  "description": "Accept UPI, Cards, Netbanking, and Wallets via Cashfree Production PG.",
+  "type": "online",
+  "fields": [
+    {
+      "key": "clientId",
+      "label": "Cashfree App ID / Client ID",
+      "type": "text",
+      "required": true,
+      "placeholder": "Enter Cashfree Production Client ID"
+    },
+    {
+      "key": "clientSecret",
+      "label": "Cashfree Client Secret",
+      "type": "password",
+      "required": true,
+      "placeholder": "Enter Cashfree Production Client Secret"
+    },
+    {
+      "key": "returnUrl",
+      "label": "Return URL Template",
+      "type": "text",
+      "required": false,
+      "default": "",
+      "placeholder": "Optional override (defaults to storefront order return URL)"
+    }
+  ]
+}
