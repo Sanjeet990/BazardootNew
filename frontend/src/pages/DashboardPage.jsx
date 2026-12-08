@@ -53,7 +53,8 @@ import {
   Columns3,
   Newspaper,
   Images,
-  Bot
+  Bot,
+  Box
 } from 'lucide-react';
 import { useAuth } from '../atoms/authAtom';
 import { useTheme } from '../atoms/themeAtom';
@@ -78,6 +79,8 @@ import SupportTicketsPage from './SupportTicketsPage';
 import ManageTicketsPage from './ManageTicketsPage';
 import ShippingModesPage from './ShippingModesPage';
 import ShippingModeFormPage from './ShippingModeFormPage';
+import UnitsPage from './UnitsPage';
+import UnitsFormPage from './UnitsFormPage';
 import FooterManagementPage from './FooterManagementPage';
 import PagesManagementPage from './PagesManagementPage';
 import MediaGalleryPage from './MediaGalleryPage';
@@ -197,6 +200,20 @@ const MENU_SCHEMA = [
         icon: Truck,
         roles: ['super_admin', 'admin'],
         breadcrumb: ['Dashboard', 'Shipping Modes'],
+      },
+    ],
+  },
+  {
+    category: 'Catalog',
+    id: 'catalog',
+    roles: ['super_admin', 'admin'],
+    items: [
+      {
+        id: 'units',
+        label: 'Units',
+        icon: Box,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Catalog', 'Units'],
       },
     ],
   },
@@ -323,6 +340,7 @@ export default function DashboardPage({
   viewingHubId = null,
   viewingRoleContent = null,
   viewingShippingModeId = null,
+  viewingUnitId = null,
 }) {
   const { user, activeRole, switchRole, logout } = useAuth();
   const { theme, setTheme } = useTheme();
@@ -336,6 +354,9 @@ export default function DashboardPage({
   // Selected Shipping Mode ID ('new' or ObjectId) when viewing/adding/editing on a separate page
   const [selectedShippingModeId, setSelectedShippingModeId] = useState(viewingShippingModeId);
   const [shippingModeInitialMode, setShippingModeInitialMode] = useState('view');
+  // Selected Unit ID ('new' or ObjectId) when viewing/adding/editing on a separate page
+  const [selectedUnitId, setSelectedUnitId] = useState(viewingUnitId);
+  const [unitInitialMode, setUnitInitialMode] = useState('view');
 
   useEffect(() => {
     setSelectedUserId(viewingUserId);
@@ -373,9 +394,21 @@ export default function DashboardPage({
       setSelectedUserId(null);
       setSelectedHubId(null);
       setSelectedRoleContent(null);
+      setSelectedShippingModeId(null);
       setActiveMenuId('shipping_modes');
     }
   }, [viewingShippingModeId]);
+
+  useEffect(() => {
+    setSelectedUnitId(viewingUnitId);
+    if (viewingUnitId) {
+      setSelectedUserId(null);
+      setSelectedHubId(null);
+      setSelectedRoleContent(null);
+      setSelectedShippingModeId(null);
+      setActiveMenuId('units');
+    }
+  }, [viewingUnitId]);
 
   // STRICT RBAC & ROUTE GUARD:
   // If user is operating under the customer role, they cannot access the operations dashboard.
@@ -397,6 +430,7 @@ export default function DashboardPage({
     if (viewingHubId) return 'hubs';
     if (viewingRoleContent) return 'roles';
     if (viewingShippingModeId) return 'shipping_modes';
+    if (viewingUnitId) return 'units';
     if (dashboardTarget?.menuId && canAccessMenu(dashboardTarget.menuId, activeRole)) {
       return dashboardTarget.menuId;
     }
@@ -440,7 +474,7 @@ export default function DashboardPage({
   // Keep the hash in sync with the active menu so the address bar always shows
   // a shareable link for the current page (normalizes legacy "#dashboard").
   useEffect(() => {
-    if (selectedUserId || selectedHubId || selectedRoleContent || selectedShippingModeId) return;
+    if (selectedUserId || selectedHubId || selectedRoleContent || selectedShippingModeId || selectedUnitId) return;
     if (!activeMenuId) return;
     const menuHash = `#dashboard/${activeMenuId}`;
     if (window.location.hash === menuHash) return;
@@ -451,6 +485,7 @@ export default function DashboardPage({
     selectedHubId,
     selectedRoleContent,
     selectedShippingModeId,
+    selectedUnitId,
     onNavigate,
   ]);
 
@@ -874,6 +909,7 @@ export default function DashboardPage({
                           setSelectedHubId(null);
                           setSelectedRoleContent(null);
                           setSelectedShippingModeId(null);
+                          setSelectedUnitId(null);
                           setActiveMenuId(item.id);
                           setMobileMenuOpen(false);
                           // Give every dashboard page its own shareable link.
@@ -2500,6 +2536,40 @@ export default function DashboardPage({
           )}
 
         {/* ======================================================== */}
+        {/* CONTENT VIEW: CATALOG - UNITS                               */}
+        {/* Paginated list of catalog units with Add / Edit / Delete   */}
+        {/* ======================================================== */}
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          activeMenuId === 'units' && (
+            <UnitsPage
+              onOpenForm={(id, mode = 'view') => {
+                setUnitInitialMode(mode);
+                setSelectedUnitId(id);
+                onNavigate?.(`units/${id}`);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          selectedUnitId && (
+            <UnitsFormPage
+              unitId={selectedUnitId}
+              initialUnit={selectedUnitId === 'new' ? 'add' : unitInitialMode}
+              onBack={() => {
+                setSelectedUnitId(null);
+                onNavigate?.('dashboard/units', true);
+              }}
+            />
+          )}
+
+        {/* ======================================================== */}
         {/* CONTENT VIEW 6: SUPPORT - FAQS, VIDEOS & TICKETS         */}
         {/* ======================================================== */}
         {!selectedUserId && !selectedRoleContent && activeMenuId === 'support_faqs' && (
@@ -2853,6 +2923,7 @@ export default function DashboardPage({
           activeMenuId !== 'footer_management' &&
           activeMenuId !== 'pages' &&
           activeMenuId !== 'shipping_modes' &&
+          activeMenuId !== 'units' &&
           activeMenuId !== 'support_faqs' &&
           activeMenuId !== 'support_videos' &&
           activeMenuId !== 'support_tickets' &&

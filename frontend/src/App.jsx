@@ -101,6 +101,17 @@ function parseHash(hash) {
   if (clean.startsWith('role-videos/')) {
     return { tab: 'role-videos', menuId: null, userId: null, roleId: parts[1] || '', hubId: null, shippingModeId: null };
   }
+  if (clean.startsWith('units/')) {
+    return {
+      tab: 'units',
+      menuId: null,
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: null,
+      unitId: parts[1] || 'new',
+    };
+  }
   if (clean.startsWith('dashboard/')) {
     return {
       tab: 'dashboard',
@@ -197,7 +208,7 @@ function AppContent() {
 
     // Dashboard detail sub-pages (users, hubs, roles, shipping modes) also get
     // their own deep links so they can be shared/bookmarked and survive reload.
-    const detailPrefixes = ['user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/'];
+    const detailPrefixes = ['user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/', 'units/'];
     if (typeof tab === 'string' && detailPrefixes.some((prefix) => tab.startsWith(prefix))) {
       const nextInfo = parseHash(`#${tab}`);
       setRouteInfo(nextInfo);
@@ -224,7 +235,7 @@ function AppContent() {
   };
 
   // Header role switcher handler
-  const isDashboardRouteView = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode'].includes(activeTab);
+  const isDashboardRouteView = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units'].includes(activeTab);
   // On retail storefront pages the effective portal is "customer", even if the
   // user has a management role selected in state (so the switcher reflects the
   // page they're actually on and can jump to the management portal in one click).
@@ -286,7 +297,7 @@ function AppContent() {
       }
     }
 
-    const isDashboardRoute = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode'].includes(activeTab);
+    const isDashboardRoute = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units'].includes(activeTab);
 
     // If not logged in and attempting to access dashboard or governance pages, redirect to login
     if (!user && isDashboardRoute) {
@@ -309,7 +320,7 @@ function AppContent() {
 
   // Update Page Title and Meta Tags based on active view
   useEffect(() => {
-    if (['profile', 'login', 'page', 'user-details', 'regional-hub', 'role-faqs', 'role-videos'].includes(activeTab)) return;
+    if (['profile', 'login', 'page', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'units'].includes(activeTab)) return;
 
     const titles = {
       home: 'Home',
@@ -647,13 +658,14 @@ function AppContent() {
               toast.info('You have been signed out.');
             }}
           />
-        ) : ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode'].includes(activeTab) ? (
+        ) : ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units'].includes(activeTab) ? (
           <DashboardPage
             onNavigate={navigateTo}
             viewingMenuId={activeTab === 'dashboard' ? routeInfo.menuId || null : null}
             viewingUserId={activeTab === 'user-details' ? targetUserId : null}
             viewingHubId={activeTab === 'regional-hub' ? routeInfo.hubId : null}
             viewingShippingModeId={activeTab === 'shipping-mode' ? routeInfo.shippingModeId : null}
+            viewingUnitId={activeTab === 'units' ? routeInfo.unitId : null}
             viewingRoleContent={
               activeTab === 'role-faqs'
                 ? { mode: 'faqs', roleId: routeInfo.roleId }
