@@ -39,9 +39,12 @@ import {
   Plus,
   Trash2,
   Star,
-  PenTool
+  PenTool,
+  Landmark,
+  MoreVertical
 } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { useAuth } from '../atoms/authAtom';
 import apiClient from '../utils/apiClient';
 import { setPageMeta } from '../utils/seo';
 import { ROLE_CONFIG } from '../components/RoleSelectorModal';
@@ -60,8 +63,13 @@ import UserAddressModal from '../components/UserAddressModal';
 import BusinessAddressModal from '../components/BusinessAddressModal';
 import ConfirmDeleteModal from '../components/ConfirmDeleteModal';
 import ConfirmBanModal from '../components/ConfirmBanModal';
+import BankLogo from '../components/BankLogo';
+import BankDetailFormPage from '../components/BankDetailFormPage';
+import RowActionsMenu from '../components/RowActionsMenu';
 
 export default function UserDetailsPage({ userId, onBackToDashboard }) {
+  const { activeRole } = useAuth();
+  const isAdmin = ['super_admin', 'admin'].includes(activeRole);
   const [userData, setUserData] = useState(null);
   const [rolesMeta, setRolesMeta] = useState([]);
   const [docTypesMeta, setDocTypesMeta] = useState([]);
@@ -87,6 +95,16 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
   const [settingDefaultAddressId, setSettingDefaultAddressId] = useState(null);
   const [businessAddressMode, setBusinessAddressMode] = useState(null); // 'seller' | 'franchise' | null
   const [activeTab, setActiveTab] = useState('overview');
+  const [bankFormTarget, setBankFormTarget] = useState(null); // null | 'new' | bankDetailObj
+  const [openBankMenuId, setOpenBankMenuId] = useState(null);
+  const [bankDeleteTarget, setBankDeleteTarget] = useState(null);
+  const [deletingBank, setDeletingBank] = useState(false);
+
+  useEffect(() => {
+    const closeBankMenu = () => setOpenBankMenuId(null);
+    window.addEventListener('click', closeBankMenu);
+    return () => window.removeEventListener('click', closeBankMenu);
+  }, []);
 
   // Fetch single user details & roles metadata
   const fetchUserDetails = useCallback(async () => {
@@ -456,11 +474,32 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
     }
   );
 
+  const bankDetailsList = Array.isArray(userData?.bankDetails) ? userData.bankDetails : [];
+
+  const handleDeleteBankDetail = async () => {
+    if (!bankDeleteTarget || !userData?._id) return;
+    setDeletingBank(true);
+    try {
+      const res = await apiClient.delete(`/api/users/${userData._id}/bank-details/${bankDeleteTarget._id}`);
+      const updated = res.data?.data?.bankDetails;
+      if (Array.isArray(updated)) {
+        setUserData((prev) => (prev ? { ...prev, bankDetails: updated } : prev));
+      }
+      toast.success('Bank detail deleted successfully.');
+      setBankDeleteTarget(null);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete bank detail.');
+    } finally {
+      setDeletingBank(false);
+    }
+  };
+
   const detailTabs = [
     { id: 'overview', label: 'Overview & Security', icon: User },
     { id: 'roles', label: 'Roles & Access', icon: ShieldCheck, badge: userRolesList.length },
     { id: 'jurisdictions', label: 'Jurisdictions', icon: MapPin, badge: jurisdictionBadge },
     { id: 'addresses', label: 'Addresses', icon: Home, badge: sortedAddresses.length },
+    { id: 'bank_details', label: 'Bank Details', icon: Landmark, badge: bankDetailsList.length },
     {
       id: 'documents',
       label: 'Documents',
@@ -1721,7 +1760,193 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
           </div>
         )}
 
+        {/* TAB 6: BANK DETAILS (ADMIN MANAGED + SEPARATE VIEW/EDIT/ADD PAGE) */}
+        {activeTab === 'bank_details' && (
+          <div className="space-y-4">
+            {bankFormTarget ? (
+              <BankDetailFormPage
+                userId={userData._id}
+                userName={userData.name}
+                bankDetail={bankFormTarget.bankDetail}
+                initialMode={bankFormTarget.mode}
+                isAdmin={isAdmin}
+                onBack={() => setBankFormTarget(null)}
+                onSaved={(updatedList) => {
+                  setUserData((prev) => (prev ? { ...prev, bankDetails: updatedList } : prev));
+                  setBankFormTarget(null);
+                }}
+              />
+            ) : (
+              <>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center space-x-2">
+                      <Landmark className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                      <span>Banking &amp; Payout Accounts</span>
+                    </h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Verified bank accounts and UPI details for {userData.name}
+                    </p>
+                  </div>
+
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setBankFormTarget({ bankDetail: null, mode: 'add' })}
+                      className="inline-flex items-center justify-center space-x-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shadow-sm transition-colors shrink-0"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Add Bank Account</span>
+                    </button>
+                  )}
+                </div>
+
+                {bankDetailsList.length === 0 ? (
+                  <div className="p-8 text-center rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 space-y-2">
+                    <Landmark className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
+                    <h4 className="text-sm font-bold text-slate-700 dark:text-slate-300">
+                      No Bank Accounts Added Yet
+                    </h4>
+                    <p className="text-xs text-slate-400">
+                      {isAdmin
+                        ? 'Click "Add Bank Account" to add banking details for this user.'
+                        : 'No banking details have been configured for this user yet.'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs">
+                    <div className="overflow-x-hidden">
+                      <table className="table-fixed w-full text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            <th className="px-3 py-3 w-[52%] md:w-[30%]">Bank &amp; Branch</th>
+                            <th className="hidden md:table-cell px-3 py-3 md:w-[16%]">IFSC</th>
+                            <th className="px-3 py-3 w-[34%] md:w-[26%]">Account</th>
+                            <th className="hidden md:table-cell px-3 py-3 md:w-[16%]">UPI ID</th>
+                            <th className="px-2 sm:px-3 py-3 w-[14%] md:w-[12%] text-right">
+                              <span className="hidden sm:inline">Actions</span>
+                              <span className="sm:hidden sr-only">Actions</span>
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                          {bankDetailsList.map((bank, idx) => (
+                            <tr
+                              key={bank._id || idx}
+                              onClick={() => setBankFormTarget({ bankDetail: bank, mode: 'view' })}
+                              className="cursor-pointer hover:bg-sky-50/60 dark:hover:bg-slate-800/70 even:bg-slate-50 dark:even:bg-slate-800/50 transition-colors"
+                            >
+                              <td className="px-3 py-3 min-w-0">
+                                <div className="flex items-center space-x-2.5 min-w-0">
+                                  <BankLogo bankName={bank.bankName} size="sm" />
+                                  <div className="min-w-0">
+                                    <p
+                                      title={bank.bankName}
+                                      className="font-bold text-slate-900 dark:text-white truncate"
+                                    >
+                                      {bank.bankName}
+                                    </p>
+                                    <p
+                                      title={bank.branchName}
+                                      className="text-[11px] text-slate-500 dark:text-slate-400 truncate"
+                                    >
+                                      {bank.branchName}
+                                    </p>
+                                    <p className="md:hidden text-[10px] font-mono font-semibold text-sky-600 dark:text-sky-400 truncate mt-0.5">
+                                      {bank.ifsc}
+                                    </p>
+                                  </div>
+                                </div>
+                              </td>
+
+                              <td className="hidden md:table-cell px-3 py-3 min-w-0">
+                                <span className="font-mono font-semibold text-slate-700 dark:text-slate-200 truncate block">
+                                  {bank.ifsc}
+                                </span>
+                              </td>
+
+                              <td className="px-3 py-3 min-w-0">
+                                <div className="min-w-0">
+                                  <p
+                                    title={bank.accountName}
+                                    className="font-semibold text-slate-800 dark:text-slate-200 truncate"
+                                  >
+                                    {bank.accountName}
+                                  </p>
+                                  <p
+                                    title={bank.accountNumber}
+                                    className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate"
+                                  >
+                                    {bank.accountNumber}
+                                  </p>
+                                </div>
+                              </td>
+
+                              <td className="hidden md:table-cell px-3 py-3 min-w-0">
+                                <span
+                                  title={bank.upiId || '—'}
+                                  className="text-slate-600 dark:text-slate-300 truncate block"
+                                >
+                                  {bank.upiId || '—'}
+                                </span>
+                              </td>
+
+                              <td
+                                className="px-2 sm:px-3 py-3 text-right"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <RowActionsMenu
+                                  actions={[
+                                    {
+                                      label: 'View',
+                                      icon: Eye,
+                                      iconClass: 'text-slate-500',
+                                      onClick: () =>
+                                        setBankFormTarget({ bankDetail: bank, mode: 'view' }),
+                                    },
+                                    ...(isAdmin
+                                      ? [
+                                          {
+                                            label: 'Edit',
+                                            icon: Edit,
+                                            iconClass: 'text-sky-600 dark:text-sky-400',
+                                            onClick: () =>
+                                              setBankFormTarget({ bankDetail: bank, mode: 'edit' }),
+                                          },
+                                          {
+                                            label: 'Delete',
+                                            icon: Trash2,
+                                            danger: true,
+                                            onClick: () => setBankDeleteTarget(bank),
+                                          },
+                                        ]
+                                      : []),
+                                  ]}
+                                />
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
       </div>
+
+      {/* Delete Bank Detail Confirmation Modal */}
+      <ConfirmDeleteModal
+        isOpen={Boolean(bankDeleteTarget)}
+        title="Delete Bank Account"
+        message={`Are you sure you want to delete ${bankDeleteTarget?.bankName} (${bankDeleteTarget?.accountNumber})?`}
+        onClose={() => setBankDeleteTarget(null)}
+        onConfirm={handleDeleteBankDetail}
+        loading={deletingBank}
+      />
 
       {/* ======================================================== */}
       {/* 4. REUSABLE MODALS WIRED UP                              */}

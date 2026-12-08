@@ -128,3 +128,54 @@ exports.updateReturnPolicy = createPageUpdater('returnPolicy', 'Return Policy');
  * Restricted to Super Admin & Admin
  */
 exports.updateRefundPolicy = createPageUpdater('refundPolicy', 'Refund Policy');
+
+/**
+ * PUT /api/site-settings/footer
+ * Restricted to Super Admin & Admin
+ * Updates dynamic footer columns and links
+ */
+exports.updateFooterColumns = async (req, res) => {
+  try {
+    const { footerColumns } = req.body;
+    if (!Array.isArray(footerColumns)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'footerColumns must be an array.',
+      });
+    }
+
+    const sanitized = footerColumns
+      .map((col) => ({
+        id: col.id || new Date().getTime().toString(),
+        title: String(col.title || '').trim(),
+        links: Array.isArray(col.links)
+          ? col.links
+              .map((lnk) => ({
+                id: lnk.id || `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                label: String(lnk.label || '').trim(),
+                type: lnk.type === 'external' ? 'external' : 'internal',
+                target: String(lnk.target || '').trim(),
+                openInNewTab: Boolean(lnk.openInNewTab),
+              }))
+              .filter((lnk) => lnk.label && lnk.target)
+          : [],
+      }))
+      .filter((col) => col.title.length > 0);
+
+    const settings = await getOrCreateSettings();
+    settings.footerColumns = sanitized;
+    await settings.save();
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Footer layout saved successfully.',
+      data: settings.footerColumns,
+    });
+  } catch (error) {
+    console.error('updateFooterColumns Error:', error);
+    return res.status(500).json({
+      status: 'error',
+      message: 'Failed to update footer layout.',
+    });
+  }
+};

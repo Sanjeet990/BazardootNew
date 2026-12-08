@@ -42,4 +42,11 @@ router.put(
   siteSettingController.updateRefundPolicy
 );
 
+router.put(
+  '/footer',
+  protect,
+  restrictTo('super_admin', 'admin'),
+  siteSettingController.updateFooterColumns
+);
+
 module.exports = router;

@@ -61,7 +61,11 @@ function AppContent() {
     }
     if (hash.startsWith('regional-hub/')) {
       const parts = hash.split('/');
-      return { tab: 'regional-hub', userId: null, roleId: null, hubId: parts[1] || '' };
+      return { tab: 'regional-hub', userId: null, roleId: null, hubId: parts[1] || '', shippingModeId: null };
+    }
+    if (hash.startsWith('shipping-mode/')) {
+      const parts = hash.split('/');
+      return { tab: 'shipping-mode', userId: null, roleId: null, hubId: null, shippingModeId: parts[1] || 'new' };
     }
     if (hash.startsWith('role-faqs/')) {
       const parts = hash.split('/');
@@ -98,11 +102,12 @@ function AppContent() {
   const targetUserId = routeInfo.userId;
 
   const [apiStatus, setApiStatus] = useState({ loading: true, online: false, data: null });
+  const [footerColumns, setFooterColumns] = useState([]);
   const { user, activeRole, switchRole, isBanned, bannedMessage, clearBanned, logout } = useAuth();
   const { theme, setTheme, toggleTheme } = useTheme();
   const { toggleMobileSidebar } = useMobileSidebar();
   useNotificationSync(user?._id || user?.id);
-  const isDashboardRouteView = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos'].includes(activeTab);
+  const isDashboardRouteView = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode'].includes(activeTab);
 
   // Navigation with browser history sync
   const navigateTo = (tab, replace = false, customUserId = null) => {
@@ -166,7 +171,7 @@ function AppContent() {
       }
     }
 
-    const isDashboardRoute = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos'].includes(activeTab);
+    const isDashboardRoute = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode'].includes(activeTab);
 
     // If not logged in and attempting to access dashboard or governance pages, redirect to login
     if (!user && isDashboardRoute) {
@@ -222,6 +227,23 @@ function AppContent() {
       .catch((err) => {
         setApiStatus({ loading: false, online: false, data: null, error: err.message });
       });
+
+    fetch('/api/site-settings')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (Array.isArray(json?.data?.footerColumns)) {
+          setFooterColumns(json.data.footerColumns);
+        }
+      })
+      .catch(() => {});
+
+    const handleFooterUpdated = (e) => {
+      if (Array.isArray(e.detail)) {
+        setFooterColumns(e.detail);
+      }
+    };
+    window.addEventListener('bd:footer-updated', handleFooterUpdated);
+    return () => window.removeEventListener('bd:footer-updated', handleFooterUpdated);
   }, []);
 
   const hasManagementRole = user?.roles?.some((r) => r !== 'customer');
@@ -506,11 +528,12 @@ function AppContent() {
               toast.info('You have been signed out.');
             }}
           />
-        ) : ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos'].includes(activeTab) ? (
+        ) : ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode'].includes(activeTab) ? (
           <DashboardPage
             onNavigate={navigateTo}
             viewingUserId={activeTab === 'user-details' ? targetUserId : null}
             viewingHubId={activeTab === 'regional-hub' ? routeInfo.hubId : null}
+            viewingShippingModeId={activeTab === 'shipping-mode' ? routeInfo.shippingModeId : null}
             viewingRoleContent={
               activeTab === 'role-faqs'
                 ? { mode: 'faqs', roleId: routeInfo.roleId }
@@ -862,54 +885,58 @@ function AppContent() {
       </main>
 
       {/* ======================================================== */}
-      {/* 4. DESKTOP FOOTER (Hidden on mobile < md for native feel) */}
+      {/* 4. DESKTOP DYNAMIC FOOTER (Hidden on mobile < md)        */}
       {/* ======================================================== */}
-      <footer className="hidden md:block mt-auto border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-6 text-xs text-slate-500 dark:text-slate-400 transition-colors">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4">
+      <footer className="hidden md:block mt-auto border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-8 text-xs text-slate-500 dark:text-slate-400 transition-colors">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          {footerColumns.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-6">
+              {footerColumns.map((col) => (
+                <div key={col.id || col.title} className="space-y-2.5 min-w-0">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white truncate">
+                    {col.title}
+                  </h4>
+                  <ul className="space-y-1.5">
+                    {(col.links || []).map((lnk) => (
+                      <li key={lnk.id || lnk.label}>
+                        {lnk.type === 'external' ? (
+                          <a
+                            href={lnk.target}
+                            target={lnk.openInNewTab ? '_blank' : undefined}
+                            rel={lnk.openInNewTab ? 'noopener noreferrer' : undefined}
+                            className="text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 font-medium transition-colors block truncate"
+                          >
+                            {lnk.label}
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigateTo(lnk.target);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            className="text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 font-medium transition-colors text-left block truncate w-full"
+                          >
+                            {lnk.label}
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="pt-5 border-t border-slate-100 dark:border-slate-800 flex flex-col md:flex-row items-center justify-between gap-4">
             <p>© 2026 Bazardoot Ecommerce. All rights reserved.</p>
-            <span>•</span>
-            <button
-              onClick={() => navigateTo('about')}
-              className="text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 font-semibold transition-colors"
-            >
-              About Us
-            </button>
-            <span>•</span>
-            <button
-              onClick={() => navigateTo('contact')}
-              className="text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 font-semibold transition-colors"
-            >
-              Contact Us
-            </button>
-            <span>•</span>
-            <button
-              onClick={() => navigateTo('privacy-policy')}
-              className="text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 font-semibold transition-colors"
-            >
-              Privacy Policy
-            </button>
-            <span>•</span>
-            <button
-              onClick={() => navigateTo('return-policy')}
-              className="text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 font-semibold transition-colors"
-            >
-              Return Policy
-            </button>
-            <span>•</span>
-            <button
-              onClick={() => navigateTo('refund-policy')}
-              className="text-slate-600 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-400 font-semibold transition-colors"
-            >
-              Refund Policy
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-4 text-[11px]">
-            <span>Responsive Web (Desktop, Tablet, Mobile)</span>
-            <span>•</span>
-            <span>MongoDB: bdnewdev</span>
-            <span>•</span>
-            <span>CapacitorJS Compatible</span>
+            <div className="flex flex-wrap items-center justify-center gap-4 text-[11px]">
+              <span>Responsive Web (Desktop, Tablet, Mobile)</span>
+              <span>•</span>
+              <span>MongoDB: bdnewdev</span>
+              <span>•</span>
+              <span>CapacitorJS Compatible</span>
+            </div>
           </div>
         </div>
       </footer>

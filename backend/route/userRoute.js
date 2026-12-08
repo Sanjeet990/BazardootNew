@@ -24,6 +24,12 @@ const {
   updateSellerStoreAddress,
   updateFranchiseOfficeAddress,
 } = require('../controller/userAddressController');
+const {
+  getUserBankDetails,
+  addUserBankDetail,
+  updateUserBankDetail,
+  deleteUserBankDetail,
+} = require('../controller/userBankController');
 const { protect, restrictTo } = require('../middleware/authMiddleware');
 const { uploadUserDocumentMiddleware } = require('../middleware/uploadMiddleware');
 
@@ -64,6 +70,12 @@ router.post('/:id/addresses', restrictTo(...USER_MGMT_ROLES), addUserAddress);
 router.put('/:id/addresses/:addressId', restrictTo(...USER_MGMT_ROLES), updateUserAddress);
 router.patch('/:id/addresses/:addressId/default', restrictTo(...USER_MGMT_ROLES), setDefaultUserAddress);
 router.delete('/:id/addresses/:addressId', restrictTo(...USER_MGMT_ROLES), deleteUserAddress);
+
+// User Bank Details (Admin managed)
+router.get('/:id/bank-details', restrictTo(...USER_MGMT_ROLES), getUserBankDetails);
+router.post('/:id/bank-details', restrictTo('super_admin', 'admin'), addUserBankDetail);
+router.put('/:id/bank-details/:bankId', restrictTo('super_admin', 'admin'), updateUserBankDetail);
+router.delete('/:id/bank-details/:bankId', restrictTo('super_admin', 'admin'), deleteUserBankDetail);
 
 // Deletions strictly restricted to Admins
 router.delete('/:id', restrictTo('super_admin', 'admin'), deleteUser);

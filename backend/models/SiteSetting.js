@@ -10,6 +10,26 @@ const DepartmentContactSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const FooterLinkSchema = new mongoose.Schema(
+  {
+    id: { type: String, default: () => new mongoose.Types.ObjectId().toString() },
+    label: { type: String, required: true, trim: true },
+    type: { type: String, enum: ['internal', 'external'], default: 'internal' },
+    target: { type: String, required: true, trim: true },
+    openInNewTab: { type: Boolean, default: false },
+  },
+  { _id: false }
+);
+
+const FooterColumnSchema = new mongoose.Schema(
+  {
+    id: { type: String, default: () => new mongoose.Types.ObjectId().toString() },
+    title: { type: String, required: true, trim: true },
+    links: { type: [FooterLinkSchema], default: [] },
+  },
+  { _id: false }
+);
+
 const SiteSettingSchema = new mongoose.Schema(
   {
     contactDetails: {
@@ -60,6 +80,10 @@ const SiteSettingSchema = new mongoose.Schema(
           '<h2>Refund Policy</h2><p>Once a returned item is inspected and approved, or an order is cancelled prior to dispatch, refunds are processed back to your original payment method within standard banking timelines.</p>',
       },
       updatedAt: { type: Date, default: Date.now },
+    },
+    footerColumns: {
+      type: [FooterColumnSchema],
+      default: [],
     },
   },
   {

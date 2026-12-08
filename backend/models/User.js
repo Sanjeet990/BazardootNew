@@ -284,6 +284,45 @@ const UserSchema = new mongoose.Schema(
         },
       },
     ],
+    // Saved Bank Details (Admin managed)
+    bankDetails: [
+      new mongoose.Schema(
+        {
+          bankName: {
+            type: String,
+            required: [true, 'Bank name is required'],
+            trim: true,
+          },
+          branchName: {
+            type: String,
+            required: [true, 'Branch name is required'],
+            trim: true,
+          },
+          ifsc: {
+            type: String,
+            required: [true, 'IFSC code is required'],
+            trim: true,
+            uppercase: true,
+          },
+          accountName: {
+            type: String,
+            required: [true, 'Account holder name is required'],
+            trim: true,
+          },
+          accountNumber: {
+            type: String,
+            required: [true, 'Account number is required'],
+            trim: true,
+          },
+          upiId: {
+            type: String,
+            default: '',
+            trim: true,
+          },
+        },
+        { timestamps: true }
+      ),
+    ],
     // Saved Indian Shipping / Delivery Addresses
     addresses: [
       new mongoose.Schema(

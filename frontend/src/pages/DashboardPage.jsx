@@ -48,7 +48,9 @@ import {
   Ticket,
   UserCog,
   Sun,
-  Moon
+  Moon,
+  Truck,
+  Columns3
 } from 'lucide-react';
 import { useAuth } from '../atoms/authAtom';
 import { useTheme } from '../atoms/themeAtom';
@@ -71,6 +73,9 @@ import SupportFaqsPage from './SupportFaqsPage';
 import SupportVideosPage from './SupportVideosPage';
 import SupportTicketsPage from './SupportTicketsPage';
 import ManageTicketsPage from './ManageTicketsPage';
+import ShippingModesPage from './ShippingModesPage';
+import ShippingModeFormPage from './ShippingModeFormPage';
+import FooterManagementPage from './FooterManagementPage';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 
@@ -159,6 +164,27 @@ const MENU_SCHEMA = [
         roles: ['super_admin', 'admin'],
         breadcrumb: ['Dashboard', 'Site Management', 'Refund Policy'],
       },
+      {
+        id: 'footer_management',
+        label: 'Footer Management',
+        icon: Columns3,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Site Management', 'Footer Management'],
+      },
+    ],
+  },
+  {
+    category: 'Shipping Modes',
+    id: 'shipping_modes_section',
+    roles: ['super_admin', 'admin'],
+    items: [
+      {
+        id: 'shipping_modes',
+        label: 'Shipping Modes',
+        icon: Truck,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Shipping Modes'],
+      },
     ],
   },
   {
@@ -238,6 +264,7 @@ export default function DashboardPage({
   viewingUserId = null,
   viewingHubId = null,
   viewingRoleContent = null,
+  viewingShippingModeId = null,
 }) {
   const { user, activeRole, switchRole, logout } = useAuth();
   const { theme, setTheme } = useTheme();
@@ -248,12 +275,16 @@ export default function DashboardPage({
   const [selectedHubId, setSelectedHubId] = useState(viewingHubId);
   // Selected Role FAQs / Videos sub-page
   const [selectedRoleContent, setSelectedRoleContent] = useState(viewingRoleContent);
+  // Selected Shipping Mode ID ('new' or ObjectId) when viewing/adding/editing on a separate page
+  const [selectedShippingModeId, setSelectedShippingModeId] = useState(viewingShippingModeId);
+  const [shippingModeInitialMode, setShippingModeInitialMode] = useState('view');
 
   useEffect(() => {
     setSelectedUserId(viewingUserId);
     if (viewingUserId) {
       setSelectedHubId(null);
       setSelectedRoleContent(null);
+      setSelectedShippingModeId(null);
       setActiveMenuId('users');
     }
   }, [viewingUserId]);
@@ -263,6 +294,7 @@ export default function DashboardPage({
     if (viewingHubId) {
       setSelectedUserId(null);
       setSelectedRoleContent(null);
+      setSelectedShippingModeId(null);
       setActiveMenuId('hubs');
     }
   }, [viewingHubId]);
@@ -272,9 +304,20 @@ export default function DashboardPage({
     if (viewingRoleContent?.roleId) {
       setSelectedUserId(null);
       setSelectedHubId(null);
+      setSelectedShippingModeId(null);
       setActiveMenuId('roles');
     }
   }, [viewingRoleContent]);
+
+  useEffect(() => {
+    setSelectedShippingModeId(viewingShippingModeId);
+    if (viewingShippingModeId) {
+      setSelectedUserId(null);
+      setSelectedHubId(null);
+      setSelectedRoleContent(null);
+      setActiveMenuId('shipping_modes');
+    }
+  }, [viewingShippingModeId]);
 
   // STRICT RBAC & ROUTE GUARD:
   // If user is operating under the customer role, they cannot access the operations dashboard.
@@ -295,6 +338,7 @@ export default function DashboardPage({
     if (viewingUserId) return 'users';
     if (viewingHubId) return 'hubs';
     if (viewingRoleContent) return 'roles';
+    if (viewingShippingModeId) return 'shipping_modes';
     if (dashboardTarget?.menuId) {
       const canManageTickets = activeRole === 'super_admin' || activeRole === 'admin';
       if (dashboardTarget.menuId === 'manage_tickets' && !canManageTickets) {
@@ -312,6 +356,7 @@ export default function DashboardPage({
     setSelectedUserId(null);
     setSelectedHubId(null);
     setSelectedRoleContent(null);
+    setSelectedShippingModeId(null);
     const canManageTickets = activeRole === 'super_admin' || activeRole === 'admin';
     if (dashboardTarget.menuId === 'manage_tickets' && !canManageTickets) {
       setActiveMenuId('support_tickets');
@@ -740,13 +785,15 @@ export default function DashboardPage({
                           setSelectedUserId(null);
                           setSelectedHubId(null);
                           setSelectedRoleContent(null);
+                          setSelectedShippingModeId(null);
                           setActiveMenuId(item.id);
                           setMobileMenuOpen(false);
                           if (
                             window.location.hash.startsWith('#user-details/') ||
                             window.location.hash.startsWith('#regional-hub/') ||
                             window.location.hash.startsWith('#role-faqs/') ||
-                            window.location.hash.startsWith('#role-videos/')
+                            window.location.hash.startsWith('#role-videos/') ||
+                            window.location.hash.startsWith('#shipping-mode/')
                           ) {
                             window.history.pushState(null, '', '#dashboard');
                           }
@@ -2322,6 +2369,42 @@ export default function DashboardPage({
             />
           )}
 
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          selectedShippingModeId && (
+            <ShippingModeFormPage
+              modeId={selectedShippingModeId}
+              initialMode={selectedShippingModeId === 'new' ? 'add' : shippingModeInitialMode}
+              onBack={() => {
+                setSelectedShippingModeId(null);
+                if (window.location.hash.startsWith('#shipping-mode/')) {
+                  window.history.pushState(null, '', '#dashboard');
+                }
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          activeMenuId === 'footer_management' && <FooterManagementPage />}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          activeMenuId === 'shipping_modes' && (
+            <ShippingModesPage
+              onOpenForm={(id, mode = 'view') => {
+                setShippingModeInitialMode(mode);
+                setSelectedShippingModeId(id);
+                window.history.pushState(null, '', `#shipping-mode/${id}`);
+              }}
+            />
+          )}
+
         {/* ======================================================== */}
         {/* CONTENT VIEW 6: SUPPORT - FAQS, VIDEOS & TICKETS         */}
         {/* ======================================================== */}
@@ -2673,6 +2756,8 @@ export default function DashboardPage({
           activeMenuId !== 'privacy_policy' &&
           activeMenuId !== 'return_policy' &&
           activeMenuId !== 'refund_policy' &&
+          activeMenuId !== 'footer_management' &&
+          activeMenuId !== 'shipping_modes' &&
           activeMenuId !== 'support_faqs' &&
           activeMenuId !== 'support_videos' &&
           activeMenuId !== 'support_tickets' &&
