@@ -698,7 +698,7 @@ export function TicketDetailModal({
     try {
       const formData = new FormData();
       formData.append('message', commentText.trim());
-      formData.append('isInternal', String(Boolean(canManageStatusAndPriority && isInternal)));
+      formData.append('isInternal', String(Boolean(canManageStatusAndPriority && !isCreator && isInternal)));
       commentPhotos.forEach((p) => formData.append('photos', p.file));
 
       const res = await apiClient.post(`/api/tickets/${ticket._id}/comments`, formData);
@@ -1087,7 +1087,7 @@ export function TicketDetailModal({
                 </div>
               </div>
 
-              {canManageStatusAndPriority && (
+              {canManageStatusAndPriority && !isCreator && (
                 <label className="inline-flex items-center space-x-2 text-[11px] font-semibold text-amber-700 dark:text-amber-300 cursor-pointer">
                   <input
                     type="checkbox"

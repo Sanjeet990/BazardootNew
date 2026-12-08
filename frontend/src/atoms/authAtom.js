@@ -247,6 +247,23 @@ export function useAuth() {
     }
   };
 
+  const refreshUser = async () => {
+    const response = await apiClient.get('/api/auth/me');
+    const currentUser = response.data?.data?.user;
+    if (currentUser) {
+      apiClient.setTokens({ user: currentUser });
+      setAuthState((prev) => ({ ...prev, user: currentUser }));
+    }
+    return currentUser;
+  };
+
+  const setUser = (nextUser) => {
+    if (nextUser) {
+      apiClient.setTokens({ user: nextUser });
+    }
+    setAuthState((prev) => ({ ...prev, user: nextUser || null }));
+  };
+
   return {
     user,
     loading,
@@ -262,6 +279,8 @@ export function useAuth() {
     verifyOtp,
     loginWithGoogle,
     logout,
+    refreshUser,
+    setUser,
   };
 }
 

@@ -1,4 +1,4 @@
-const User = require('../models/User');
+﻿const User = require('../models/User');
 const Otp = require('../models/Otp');
 const RefreshToken = require('../models/RefreshToken');
 const { issueTokens, rotateRefreshToken, setAuthCookies, clearAuthCookies } = require('../utils/tokenService');
@@ -490,6 +490,36 @@ async function getMe(req, res) {
   });
 }
 
+// 8. Update own profile (self-service)
+async function updateMe(req, res) {
+  try {
+    const name = String(req.body?.name || '').trim();
+    if (!name) {
+      return res.status(400).json({ status: 'fail', message: 'Name is required' });
+    }
+    if (name.length < 2 || name.length > 80) {
+      return res.status(400).json({ status: 'fail', message: 'Name must be between 2 and 80 characters' });
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ status: 'fail', message: 'User not found' });
+    }
+
+    user.name = name;
+    await user.save({ validateBeforeSave: false });
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Profile updated successfully',
+      data: { user: createSanitizedUser(user) },
+    });
+  } catch (error) {
+    console.error('[Update Me Error]:', error);
+    return res.status(500).json({ status: 'error', message: error.message || 'Failed to update profile' });
+  }
+}
+
 module.exports = {
   loginWithPassword,
   sendOtp,
@@ -498,4 +528,6 @@ module.exports = {
   refreshToken,
   logout,
   getMe,
+  updateMe,
 };
+

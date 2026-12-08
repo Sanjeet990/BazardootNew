@@ -41,6 +41,10 @@ export default function UserAddressModal({
   hasExistingAddresses = false,
   onClose,
   onSuccess,
+  // Optional: override the API base (e.g. '/api/users/me/addresses' for self-service).
+  // Defaults to admin path `/api/users/:id/addresses`.
+  apiBasePath = '',
+  selfService = false,
 }) {
   const isEditing = Boolean(addressToEdit);
 
@@ -235,14 +239,16 @@ export default function UserAddressModal({
       isDefault,
     };
 
+    const base = apiBasePath || `/api/users/${user._id}/addresses`;
+
     setSaving(true);
     try {
       if (isEditing) {
-        await apiClient.put(`/api/users/${user._id}/addresses/${addressToEdit._id}`, payload);
+        await apiClient.put(`${base}/${addressToEdit._id}`, payload);
         toast.success('Shipping address updated successfully');
       } else {
-        await apiClient.post(`/api/users/${user._id}/addresses`, payload);
-        toast.success(`Shipping address added for ${user.name}`);
+        await apiClient.post(base, payload);
+        toast.success(selfService ? 'Shipping address added' : `Shipping address added for ${user.name}`);
       }
       onSuccess?.();
       onClose();
@@ -271,8 +277,14 @@ export default function UserAddressModal({
                 {isEditing ? 'Edit Shipping Address' : 'Add Shipping Address'}
               </h3>
               <p className="text-[11px] text-slate-400">
-                Indian delivery address on behalf of{' '}
-                <span className="font-semibold text-slate-700 dark:text-slate-200">{user.name}</span>
+                {selfService ? (
+                  'Save an Indian delivery address to your account'
+                ) : (
+                  <>
+                    Indian delivery address on behalf of{' '}
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">{user.name}</span>
+                  </>
+                )}
               </p>
             </div>
           </div>

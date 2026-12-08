@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import apiClient from '../utils/apiClient';
 import { createPortal } from 'react-dom';
 import {
   MapPin,
@@ -111,6 +112,7 @@ export default function DeliveryLocationModal({
 }) {
   const [activeTab, setActiveTab] = useState('pincode'); // 'pincode' | 'map' | 'addresses'
   const [detecting, setDetecting] = useState(false);
+  const [fetchedAddresses, setFetchedAddresses] = useState(null);
 
   // Pin code state
   const [pincodeInput, setPincodeInput] = useState(currentLocation?.pincode || '');
@@ -135,9 +137,33 @@ export default function DeliveryLocationModal({
     }
   }, [isOpen, currentLocation, user, activeTab]);
 
+  // Always fetch fresh saved addresses when the modal opens so newly added/edited
+  // addresses (e.g. from My Addresses page) appear without a hard refresh.
+  useEffect(() => {
+    if (!isOpen || !user) {
+      return;
+    }
+    let active = true;
+    apiClient
+      .get('/api/users/me/addresses')
+      .then((res) => {
+        if (active) setFetchedAddresses(res.data?.data?.addresses || []);
+      })
+      .catch(() => {
+        // Fall back to addresses embedded on the user object.
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, user?._id]);
+
   if (!isOpen) return null;
 
-  const savedAddresses = Array.isArray(user?.addresses) ? user.addresses : [];
+  const savedAddresses = Array.isArray(fetchedAddresses)
+    ? fetchedAddresses
+    : Array.isArray(user?.addresses)
+    ? user.addresses
+    : [];
 
   const handleDetectAutomatically = () => {
     if (!navigator.geolocation) {

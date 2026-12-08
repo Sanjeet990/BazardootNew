@@ -14,7 +14,13 @@ import {
   LogOut, 
   RefreshCw,
   Sparkles,
-  Smartphone
+  Smartphone,
+  MapPin,
+  ChevronRight,
+  User as UserIcon,
+  Ticket,
+  HelpCircle,
+  PlayCircle
 } from 'lucide-react';
 import { useAuth } from '../atoms/authAtom';
 import { setPageMeta } from '../utils/seo';
@@ -22,7 +28,7 @@ import { signInWithGooglePopup, isFirebaseConfigured } from '../config/firebase'
 import { toast } from 'react-toastify';
 import RoleSelectorModal from '../components/RoleSelectorModal';
 
-export default function LoginPage({ onBackToHome, onLoginSuccess }) {
+export default function LoginPage({ onBackToHome, onLoginSuccess, onNavigate }) {
   const { user, activeRole, switchRole, loginWithPassword, sendOtp, verifyOtp, loginWithGoogle, logout } = useAuth();
 
   // Mode: 'password' or 'otp'
@@ -239,29 +245,28 @@ export default function LoginPage({ onBackToHome, onLoginSuccess }) {
     }
   };
 
-  // If already logged in and not in role selection modal, show User Profile Dashboard
+  // If already logged in and not in role selection modal, show My Account page
   if (user && !showRoleModal) {
     return (
-      <div className="max-w-2xl mx-auto px-4 py-8 sm:py-12">
-        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden p-6 sm:p-8 space-y-6 transition-colors">
-          
-          <div className="flex items-center justify-between pb-6 border-b border-slate-100 dark:border-slate-800">
-            <div className="flex items-center space-x-4">
-              <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-sky-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xl shadow-lg shadow-sky-500/20">
+      <div className="max-w-5xl mx-auto px-4 py-6 sm:py-8 space-y-5">
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm p-5 sm:p-6 space-y-5 transition-colors">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center space-x-4 min-w-0">
+              <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-sky-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xl shadow-lg shadow-sky-500/20 shrink-0">
                 {user.avatar ? (
                   <img src={user.avatar} alt={user.name} className="w-full h-full rounded-2xl object-cover" />
                 ) : (
                   user.name?.charAt(0).toUpperCase() || 'U'
                 )}
               </div>
-              <div>
-                <div className="flex items-center space-x-2">
-                  <h2 className="text-xl font-bold text-slate-900 dark:text-white">{user.name}</h2>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-xl font-bold text-slate-900 dark:text-white truncate">{user.name}</h1>
                   <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
                     <UserCheck className="w-3 h-3 mr-1" /> Active
                   </span>
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">{user.email}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{user.email || user.mobile || ''}</p>
               </div>
             </div>
 
@@ -271,14 +276,13 @@ export default function LoginPage({ onBackToHome, onLoginSuccess }) {
                 toast.info('You have been signed out.');
               }}
               type="button"
-              className="inline-flex items-center space-x-2 px-4 py-2 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors"
+              className="inline-flex items-center justify-center space-x-2 px-4 py-2 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors self-start sm:self-auto"
             >
               <LogOut className="w-4 h-4" />
               <span>Sign Out</span>
             </button>
           </div>
 
-          {/* Account Details */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-2xl space-y-1">
               <span className="text-slate-400">Mobile Number</span>
@@ -298,26 +302,116 @@ export default function LoginPage({ onBackToHome, onLoginSuccess }) {
               </div>
             </div>
           </div>
+        </div>
 
-          {/* Security & Token Info */}
-          <div className="p-4 bg-sky-50 dark:bg-sky-950/30 rounded-2xl border border-sky-100 dark:border-sky-900/50 space-y-2">
-            <div className="flex items-center space-x-2 text-xs font-bold text-sky-800 dark:text-sky-300">
-              <ShieldCheck className="w-4 h-4 text-sky-600" />
-              <span>Secure Authentication Active</span>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <button
+            type="button"
+            onClick={() => (onNavigate ? onNavigate('my-addresses') : null)}
+            className="group text-left bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm p-5 hover:border-sky-400 dark:hover:border-sky-700 transition-all"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start space-x-3.5">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <MapPin className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">My Addresses</h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                    Add, edit, delete, and set your default delivery address.
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-sky-500 mt-1 shrink-0 transition-colors" />
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300">
-              Access token is securely held in an HTTP-Only SameSite cookie (24h lifespan). Automatic rotation via 6-month refresh token is configured.
-            </p>
-          </div>
+          </button>
 
           <button
-            onClick={onBackToHome}
             type="button"
-            className="w-full py-3 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-semibold hover:opacity-95 transition-all shadow-md"
+            onClick={() => (onNavigate ? onNavigate('update-profile') : null)}
+            className="group text-left bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm p-5 hover:border-sky-400 dark:hover:border-sky-700 transition-all"
           >
-            Continue to Shop
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start space-x-3.5">
+                <div className="w-11 h-11 rounded-2xl bg-sky-50 dark:bg-sky-950/50 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                  <UserIcon className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">Update Profile</h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                    Update your name and view your account details.
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-sky-500 mt-1 shrink-0 transition-colors" />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => (onNavigate ? onNavigate('my-tickets') : null)}
+            className="group text-left bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm p-5 hover:border-sky-400 dark:hover:border-sky-700 transition-all"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start space-x-3.5">
+                <div className="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Ticket className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">My Tickets</h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                    Raise support tickets, track replies, and view ticket history.
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-sky-500 mt-1 shrink-0 transition-colors" />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => (onNavigate ? onNavigate('my-faqs') : null)}
+            className="group text-left bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm p-5 hover:border-sky-400 dark:hover:border-sky-700 transition-all"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start space-x-3.5">
+                <div className="w-11 h-11 rounded-2xl bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+                  <HelpCircle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">FAQs</h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                    Browse frequently asked questions for your role.
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-sky-500 mt-1 shrink-0 transition-colors" />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => (onNavigate ? onNavigate('my-videos') : null)}
+            className="group text-left bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm p-5 hover:border-sky-400 dark:hover:border-sky-700 transition-all"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start space-x-3.5">
+                <div className="w-11 h-11 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <PlayCircle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">Videos</h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                    Watch help and training videos for your role.
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-sky-500 mt-1 shrink-0 transition-colors" />
+            </div>
           </button>
         </div>
+
+
       </div>
     );
   }

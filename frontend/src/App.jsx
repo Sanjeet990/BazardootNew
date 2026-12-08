@@ -48,6 +48,11 @@ import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import ContactUsPage from './pages/ContactUsPage';
 import AboutUsPage from './pages/AboutUsPage';
+import MyAddressesPage from './pages/MyAddressesPage';
+import UpdateProfilePage from './pages/UpdateProfilePage';
+import SupportTicketsPage from './pages/SupportTicketsPage';
+import SupportFaqsPage from './pages/SupportFaqsPage';
+import SupportVideosPage from './pages/SupportVideosPage';
 import CustomPage from './pages/CustomPage';
 import UserDetailsPage from './pages/UserDetailsPage';
 import NotificationsPage from './pages/NotificationsPage';
@@ -280,6 +285,11 @@ function parseHash(hash) {
       'privacy-policy',
       'return-policy',
       'refund-policy',
+      'my-addresses',
+      'update-profile',
+      'my-tickets',
+      'my-faqs',
+      'my-videos',
       'banned',
     ].includes(clean)
   ) {
@@ -452,6 +462,14 @@ function AppContent() {
       navigateTo('login', true);
     }
 
+    // My Addresses / Update Profile / My Tickets / My FAQs / My Videos are logged-in customer pages
+    if (
+      !user &&
+      ['my-addresses', 'update-profile', 'my-tickets', 'my-faqs', 'my-videos'].includes(activeTab)
+    ) {
+      navigateTo('login', true);
+    }
+
     // STRICT RBAC GUARD: Customer role cannot access the management dashboard or governance pages!
     if (user && isDashboardRoute && activeRole === 'customer') {
       navigateTo('home', true);
@@ -468,7 +486,7 @@ function AppContent() {
 
   // Update Page Title and Meta Tags based on active view
   useEffect(() => {
-    if (['profile', 'login', 'page', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'units', 'category-detail', 'commission', 'gst'].includes(activeTab)) return;
+    if (['profile', 'login', 'page', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'units', 'category-detail', 'commission', 'gst', 'my-addresses', 'update-profile', 'my-tickets', 'my-faqs', 'my-videos'].includes(activeTab)) return;
 
     const titles = {
       home: 'Home',
@@ -974,10 +992,48 @@ function AppContent() {
               onSelectProduct={(p) => navigateTo(`product/${p.slug || p._id}`)}
             />
           </div>
+        ) : activeTab === 'my-addresses' ? (
+          <MyAddressesPage onBack={() => navigateTo('profile')} onNavigate={navigateTo} />
+        ) : activeTab === 'update-profile' ? (
+          <UpdateProfilePage onBack={() => navigateTo('profile')} onNavigate={navigateTo} />
+        ) : activeTab === 'my-tickets' ? (
+          <div className="max-w-5xl mx-auto px-4 py-6 sm:py-8 space-y-4">
+            <nav className="flex items-center space-x-1.5 text-xs text-slate-500 dark:text-slate-400">
+              <button type="button" onClick={() => navigateTo('home')} className="hover:text-sky-600 dark:hover:text-sky-400">Home</button>
+              <span>/</span>
+              <button type="button" onClick={() => navigateTo('profile')} className="hover:text-sky-600 dark:hover:text-sky-400">My Account</button>
+              <span>/</span>
+              <span className="text-slate-800 dark:text-slate-200 font-semibold">My Tickets</span>
+            </nav>
+            <SupportTicketsPage />
+          </div>
+        ) : activeTab === 'my-faqs' ? (
+          <div className="max-w-5xl mx-auto px-4 py-6 sm:py-8 space-y-4">
+            <nav className="flex items-center space-x-1.5 text-xs text-slate-500 dark:text-slate-400">
+              <button type="button" onClick={() => navigateTo('home')} className="hover:text-sky-600 dark:hover:text-sky-400">Home</button>
+              <span>/</span>
+              <button type="button" onClick={() => navigateTo('profile')} className="hover:text-sky-600 dark:hover:text-sky-400">My Account</button>
+              <span>/</span>
+              <span className="text-slate-800 dark:text-slate-200 font-semibold">FAQs</span>
+            </nav>
+            <SupportFaqsPage />
+          </div>
+        ) : activeTab === 'my-videos' ? (
+          <div className="max-w-5xl mx-auto px-4 py-6 sm:py-8 space-y-4">
+            <nav className="flex items-center space-x-1.5 text-xs text-slate-500 dark:text-slate-400">
+              <button type="button" onClick={() => navigateTo('home')} className="hover:text-sky-600 dark:hover:text-sky-400">Home</button>
+              <span>/</span>
+              <button type="button" onClick={() => navigateTo('profile')} className="hover:text-sky-600 dark:hover:text-sky-400">My Account</button>
+              <span>/</span>
+              <span className="text-slate-800 dark:text-slate-200 font-semibold">Videos</span>
+            </nav>
+            <SupportVideosPage />
+          </div>
         ) : activeTab === 'profile' || activeTab === 'login' ? (
           <LoginPage
             onBackToHome={() => navigateTo('home')}
             onLoginSuccess={handleLoginSuccess}
+            onNavigate={navigateTo}
           />
         ) : (
           <HomepageRenderer

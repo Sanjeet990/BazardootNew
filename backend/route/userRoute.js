@@ -36,6 +36,18 @@ const { uploadUserDocumentMiddleware } = require('../middleware/uploadMiddleware
 // All User Management endpoints require authentication
 router.use(protect);
 
+// Current-user ("me") address management (any authenticated user, own data only).
+// Placed before /:id routes so "me" is not captured as a user id.
+const setMeParam = (req, _res, next) => {
+  req.params.id = req.user._id.toString();
+  next();
+};
+router.get('/me/addresses', setMeParam, getUserAddresses);
+router.post('/me/addresses', setMeParam, addUserAddress);
+router.put('/me/addresses/:addressId', setMeParam, updateUserAddress);
+router.patch('/me/addresses/:addressId/default', setMeParam, setDefaultUserAddress);
+router.delete('/me/addresses/:addressId', setMeParam, deleteUserAddress);
+
 // User Management RBAC: Super Admin, Admin, and Customer Service
 const USER_MGMT_ROLES = [
   'super_admin',

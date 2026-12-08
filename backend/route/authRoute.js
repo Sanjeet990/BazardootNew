@@ -8,6 +8,7 @@ const {
   refreshToken,
   logout,
   getMe,
+  updateMe,
 } = require('../controller/authController');
 const { protect, validateToken } = require('../middleware/authMiddleware');
 
@@ -21,6 +22,7 @@ router.post('/logout', logout);
 
 // Protected Auth Endpoints
 router.get('/me', protect, getMe);
+router.patch('/me', protect, updateMe);
 router.get('/validate-token', validateToken, (req, res) => {
   res.status(200).json({
     status: 'success',

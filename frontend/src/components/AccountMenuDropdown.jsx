@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   LogIn,
   LogOut,
+  MapPin,
   Moon,
   Sun,
   User,
@@ -115,6 +116,15 @@ export default function AccountMenuDropdown({
             >
               <User className="w-4 h-4 text-slate-500" />
               <span>My Account</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => go('my-addresses')}
+              className="w-full flex items-center space-x-2.5 p-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <MapPin className="w-4 h-4 text-emerald-500" />
+              <span>My Addresses</span>
             </button>
 
             {isManagementActive && (
