@@ -105,6 +105,8 @@ import FooterManagementPage from './FooterManagementPage';
 import PagesManagementPage from './PagesManagementPage';
 import HomepagesPage from './HomepagesPage';
 import HomepageRequestsPage from './HomepageRequestsPage';
+import HeaderMenusPage from './HeaderMenusPage';
+import HeaderMenuRequestsPage from './HeaderMenuRequestsPage';
 import MediaGalleryPage from './MediaGalleryPage';
 import AiConfigPage from './AiConfigPage';
 import { toast } from 'react-toastify';
@@ -229,6 +231,20 @@ const MENU_SCHEMA = [
         icon: ClipboardCheck,
         roles: ['super_admin', 'admin', 'customer_support_manager'],
         breadcrumb: ['Dashboard', 'Homepage', 'Homepage Requests'],
+      },
+      {
+        id: 'header_menus',
+        label: 'Header Menu Management',
+        icon: Menu,
+        roles: ['super_admin', 'admin', 'customer_support_manager', 'spm', 'dpm'],
+        breadcrumb: ['Dashboard', 'Homepage', 'Header Menu Management'],
+      },
+      {
+        id: 'header_menu_requests',
+        label: 'Header Menu Requests',
+        icon: ClipboardCheck,
+        roles: ['super_admin', 'admin', 'customer_support_manager'],
+        breadcrumb: ['Dashboard', 'Homepage', 'Header Menu Requests'],
       },
     ],
   },
@@ -2759,6 +2775,30 @@ export default function DashboardPage({
             <HomepageRequestsPage
               onPreviewHomepage={(id) => {
                 onNavigate?.(`home?previewHomepage=${id}`);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          activeMenuId === 'header_menus' && (
+            <HeaderMenusPage
+              onPreviewHeaderMenu={(id) => {
+                onNavigate?.(`home?previewHeaderMenu=${id}`);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          activeMenuId === 'header_menu_requests' && (
+            <HeaderMenuRequestsPage
+              onPreviewHeaderMenu={(id) => {
+                onNavigate?.(`home?previewHeaderMenu=${id}`);
               }}
             />
           )}

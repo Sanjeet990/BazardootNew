@@ -41,6 +41,7 @@ import DeliveryLocationModal, { resolveCoordinatesToLocation } from './component
 import ThemeToggleFAB from './components/ThemeToggleFAB';
 import GoogleTranslateProvider from './components/GoogleTranslateProvider';
 import RoleSwitcherDropdown from './components/RoleSwitcherDropdown';
+import AccountMenuDropdown from './components/AccountMenuDropdown';
 import NotificationBell from './components/NotificationBell';
 import { ROLE_CONFIG } from './components/RoleSelectorModal';
 import LoginPage from './pages/LoginPage';
@@ -56,6 +57,7 @@ import HomepageRenderer from './components/HomepageRenderer';
 import StorefrontProductPage from './pages/StorefrontProductPage';
 import StorefrontSellerPage from './pages/StorefrontSellerPage';
 import { setPageMeta } from './utils/seo';
+import apiClient from './utils/apiClient';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
@@ -246,6 +248,14 @@ function parseHash(hash) {
       previewHomepageId,
     };
   }
+  if (clean.startsWith('home?previewHeaderMenu=')) {
+    const previewHeaderMenuId = decodeURIComponent(clean.split('previewHeaderMenu=')[1]?.split('&')[0] || '');
+    return {
+      tab: 'home',
+      menuId: null,
+      previewHeaderMenuId,
+    };
+  }
   if (clean.startsWith('dashboard/')) {
     return {
       tab: 'dashboard',
@@ -287,6 +297,7 @@ function AppContent() {
 
   const [apiStatus, setApiStatus] = useState({ loading: true, online: false, data: null });
   const [footerColumns, setFooterColumns] = useState([]);
+  const [headerMenu, setHeaderMenu] = useState(null);
   const { user, activeRole, switchRole, isBanned, bannedMessage, clearBanned, logout } = useAuth();
   const { theme, setTheme, toggleTheme } = useTheme();
   const { location: deliveryLocation, setLocation: setDeliveryLocation } = useDeliveryLocation();
@@ -345,7 +356,7 @@ function AppContent() {
 
     // Dashboard detail sub-pages (users, hubs, roles, shipping modes) also get
     // their own deep links so they can be shared/bookmarked and survive reload.
-    const detailPrefixes = ['home?previewHomepage=', 'user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/', 'units/', 'categories/', 'catalog/', 'products/', 'product/', 'seller/', 'commission/', 'gst/', 'offer/', 'coupon/'];
+    const detailPrefixes = ['home?previewHomepage=', 'home?previewHeaderMenu=', 'user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/', 'units/', 'categories/', 'catalog/', 'products/', 'product/', 'seller/', 'commission/', 'gst/', 'offer/', 'coupon/'];
     if (typeof tab === 'string' && detailPrefixes.some((prefix) => tab.startsWith(prefix))) {
       const nextInfo = parseHash(`#${tab}`);
       setRouteInfo(nextInfo);
@@ -517,6 +528,46 @@ function AppContent() {
   const isManagementActive = hasManagementRole && activeRole !== 'customer';
   const isStorefrontView = !isDashboardRouteView && activeTab !== 'login' && activeTab !== 'banned' && !isBanned;
 
+  // Fetch dynamic Header Menu based on selected location (or previewHeaderMenuId)
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .get('/api/header-menus/storefront', {
+        params: {
+          state: deliveryLocation?.state || '',
+          district: deliveryLocation?.district || deliveryLocation?.city || deliveryLocation?.label || '',
+          city: deliveryLocation?.city || '',
+          pincode: deliveryLocation?.pincode || '',
+          previewId: routeInfo.previewHeaderMenuId || '',
+        },
+      })
+      .then((res) => {
+        if (active) setHeaderMenu(res.data?.data || null);
+      })
+      .catch(() => {
+        if (active) setHeaderMenu(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    deliveryLocation?.state,
+    deliveryLocation?.district,
+    deliveryLocation?.city,
+    deliveryLocation?.label,
+    deliveryLocation?.pincode,
+    routeInfo.previewHeaderMenuId,
+  ]);
+
+  const handleHeaderMenuItemClick = (item) => {
+    if (!item?.target) return;
+    if (item.openInNewTab || item.target.startsWith('http://') || item.target.startsWith('https://')) {
+      window.open(item.target, item.openInNewTab ? '_blank' : '_self', 'noopener,noreferrer');
+      return;
+    }
+    navigateTo(item.target.replace(/^#/, ''));
+  };
+
   // First-time retail storefront location auto-detection
   useEffect(() => {
     if (!isStorefrontView || deliveryLocation || locationAttempted) return;
@@ -596,42 +647,6 @@ function AppContent() {
               </button>
             )}
 
-            {/* Desktop Navigation Links */}
-            <nav className="flex items-center space-x-1 lg:space-x-2 text-sm font-medium">
-              <button 
-                onClick={() => navigateTo('home')}
-                className={`px-3 py-2 rounded-lg transition-colors ${
-                  activeTab === 'home' 
-                    ? 'text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/50 font-semibold' 
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                Home
-              </button>
-              <button 
-                onClick={() => navigateTo('categories')}
-                className={`px-3 py-2 rounded-lg transition-colors ${
-                  activeTab === 'categories' 
-                    ? 'text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/50 font-semibold' 
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
-              >
-                Categories
-              </button>
-              {isManagementActive && (
-                <button 
-                  onClick={() => navigateTo('dashboard')}
-                  className={`px-3 py-2 rounded-lg transition-colors inline-flex items-center space-x-1.5 ${
-                    activeTab === 'dashboard' 
-                      ? 'text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/50 font-bold' 
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <LayoutDashboard className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                  <span>Dashboard</span>
-                </button>
-              )}
-            </nav>
 
             {/* Search Bar on Desktop/Tablet */}
             <div className="flex-1 max-w-md relative">
@@ -644,42 +659,8 @@ function AppContent() {
               />
             </div>
 
-            {/* Desktop Actions (Theme Switcher, Notifications, Role Switcher in Dashboard, Cart, Profile) */}
+            {/* Desktop Actions (Notifications, Role Switcher, Cart, Account Menu) */}
             <div className="flex items-center space-x-2">
-              <div
-                className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80"
-                role="group"
-                aria-label="Color theme switcher"
-              >
-                <button
-                  type="button"
-                  onClick={() => setTheme('light')}
-                  aria-label="Light mode"
-                  title="Light mode"
-                  className={`inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                    theme === 'light'
-                      ? 'bg-white text-amber-600 shadow-sm'
-                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <Sun className="w-3.5 h-3.5" />
-                  <span className="hidden lg:inline">Light</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTheme('dark')}
-                  aria-label="Dark mode"
-                  title="Dark mode"
-                  className={`inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                    theme === 'dark'
-                      ? 'bg-slate-900 text-sky-400 shadow-sm'
-                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <Moon className="w-3.5 h-3.5" />
-                  <span className="hidden lg:inline">Dark</span>
-                </button>
-              </div>
 
               <NotificationBell onNavigate={navigateTo} />
 
@@ -712,29 +693,73 @@ function AppContent() {
                 </>
               )}
 
-              {user ? (
-                <button 
-                  onClick={() => navigateTo('profile')}
-                  type="button" 
-                  className="flex items-center space-x-2 px-3.5 py-2 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-900 text-sky-800 dark:text-sky-300 text-sm font-semibold transition-colors"
-                >
-                  <div className="w-6 h-6 rounded-lg bg-sky-600 text-white flex items-center justify-center text-xs font-bold">
-                    {user.name?.charAt(0).toUpperCase()}
-                  </div>
-                  <span className="truncate max-w-[100px]">{user.name}</span>
-                </button>
-              ) : (
-                <button 
-                  onClick={() => navigateTo('login')}
-                  type="button" 
-                  className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold transition-colors shadow-sm shadow-sky-600/30"
-                >
-                  <LogIn className="w-4 h-4" />
-                  <span>Sign In</span>
-                </button>
-              )}
+              <AccountMenuDropdown
+                user={user}
+                isManagementActive={isManagementActive}
+                onNavigate={navigateTo}
+                onLogout={async () => {
+                  await logout();
+                  navigateTo('home', true);
+                  toast.info('You have been signed out.');
+                }}
+              />
             </div>
 
+          </div>
+        </div>
+
+        {/* Dynamic Header Menu Sub-Bar */}
+        <div className="border-t border-slate-200/70 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/60">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <nav className="flex items-center gap-1 lg:gap-1.5 h-9 text-xs font-medium overflow-x-auto no-scrollbar">
+              {Array.isArray(headerMenu?.items) && headerMenu.items.length > 0 ? (
+                headerMenu.items.map((item) => {
+                  const cleanTarget = String(item.target || '').replace(/^#/, '');
+                  const isActive =
+                    activeTab === cleanTarget ||
+                    (cleanTarget.startsWith('page/') &&
+                      activeTab === 'page' &&
+                      routeInfo.pageSlug === cleanTarget.slice('page/'.length));
+                  return (
+                    <button
+                      key={item.id || item.label}
+                      type="button"
+                      onClick={() => handleHeaderMenuItemClick(item)}
+                      className={`px-2.5 py-1 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                        isActive
+                          ? 'text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/50 font-semibold'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })
+              ) : (
+                <>
+                  <button
+                    onClick={() => navigateTo('home')}
+                    className={`px-2.5 py-1 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                      activeTab === 'home'
+                        ? 'text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/50 font-semibold'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    Home
+                  </button>
+                  <button
+                    onClick={() => navigateTo('categories')}
+                    className={`px-2.5 py-1 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                      activeTab === 'categories'
+                        ? 'text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/50 font-semibold'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    Categories
+                  </button>
+                </>
+              )}
+            </nav>
           </div>
         </div>
       </header>
@@ -772,24 +797,17 @@ function AppContent() {
                 onSwitchRole={handleHeaderRoleSwitch}
               />
             )}
-            {user ? (
-              <button
-                onClick={() => navigateTo('profile')}
-                type="button"
-                aria-label="Account profile"
-                className="w-8 h-8 rounded-full bg-sky-600 text-white flex items-center justify-center text-xs font-bold shrink-0 native-tap shadow-sm"
-              >
-                {user.name?.charAt(0).toUpperCase()}
-              </button>
-            ) : (
-              <button
-                onClick={() => navigateTo('login')}
-                type="button"
-                className="px-2.5 py-1.5 rounded-lg bg-sky-600 text-white text-[11px] font-semibold native-tap"
-              >
-                Sign In
-              </button>
-            )}
+            <AccountMenuDropdown
+              user={user}
+              isManagementActive={isManagementActive}
+              onNavigate={navigateTo}
+              onLogout={async () => {
+                await logout();
+                navigateTo('home', true);
+                toast.info('You have been signed out.');
+              }}
+              compact
+            />
           </div>
         </div>
 
@@ -832,6 +850,20 @@ function AppContent() {
                 Change
               </span>
             </button>
+            {Array.isArray(headerMenu?.items) && headerMenu.items.length > 0 && (
+              <nav className="px-3 py-1.5 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2 overflow-x-auto no-scrollbar text-xs font-semibold">
+                {headerMenu.items.map((item) => (
+                  <button
+                    key={item.id || item.label}
+                    type="button"
+                    onClick={() => handleHeaderMenuItemClick(item)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 native-tap"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </nav>
+            )}
           </>
         )}
       </header>
@@ -846,6 +878,21 @@ function AppContent() {
             : 'px-3 sm:px-6 lg:px-8 py-3 sm:py-6 lg:py-8 space-y-4 md:space-y-6'
         }`}
       >
+        {routeInfo.previewHeaderMenuId && (
+          <div className="mx-3 md:mx-0 p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+            <span>
+              <strong>Header Menu Preview:</strong>{' '}
+              {headerMenu?.title || 'Loading...'} ({headerMenu?.scope?.toUpperCase() || '—'})
+            </span>
+            <button
+              type="button"
+              onClick={() => navigateTo('dashboard/header_menus')}
+              className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold"
+            >
+              Exit Preview
+            </button>
+          </div>
+        )}
         
         {/* Render Active View: Banned, Contact, About, Dashboard, Login, or Retail Home */}
         {isBanned || activeTab === 'banned' ? (
