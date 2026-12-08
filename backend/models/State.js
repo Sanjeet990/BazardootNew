@@ -37,7 +37,4 @@ const StateSchema = new mongoose.Schema(
   }
 );
 
-StateSchema.index({ name: 1 });
-StateSchema.index({ code: 1 });
-
 module.exports = mongoose.model('State', StateSchema);

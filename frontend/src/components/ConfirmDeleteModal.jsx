@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { AlertTriangle, Trash2, X } from 'lucide-react';
 
 /**
@@ -18,7 +19,7 @@ export default function ConfirmDeleteModal({
 }) {
   if (!isOpen) return null;
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-150"
       role="dialog"
@@ -78,6 +79,7 @@ export default function ConfirmDeleteModal({
         </div>
 
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

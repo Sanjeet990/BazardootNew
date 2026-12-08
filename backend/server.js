@@ -55,6 +55,8 @@ const ticketRoute = require('./route/ticketRoute');
 const notificationRoute = require('./route/notificationRoute');
 const hubRoute = require('./route/hubRoute');
 const shippingModeRoute = require('./route/shippingModeRoute');
+const mediaRoute = require('./route/mediaRoute');
+const aiConfigRoute = require('./route/aiConfigRoute');
 
 app.use('/api/health', healthRoute);
 app.use('/api/auth', authRoute);
@@ -68,6 +70,8 @@ app.use('/api/tickets', ticketRoute);
 app.use('/api/notifications', notificationRoute);
 app.use('/api/hubs', hubRoute);
 app.use('/api/shipping-modes', shippingModeRoute);
+app.use('/api/media', mediaRoute);
+app.use('/api/ai-config', aiConfigRoute);
 
 // Root API route
 app.get('/api', (req, res) => {

@@ -53,60 +53,88 @@ import { setPageMeta } from './utils/seo';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
+const humanizeMenuId = (id = '') =>
+  id
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (char) => char.toUpperCase())
+    .trim();
+
+/**
+ * Single source of truth for hash -> route parsing. Used both by the initial
+ * route state and by imperative navigation so in-app transitions and browser
+ * history (back/forward) always resolve to the same page.
+ */
+function parseHash(hash) {
+  const clean = String(hash || '').replace('#', '').trim();
+  const parts = clean.split('/');
+
+  if (clean.startsWith('user-details/')) {
+    return { tab: 'user-details', menuId: null, userId: parts[1] || '', roleId: null, hubId: null, shippingModeId: null };
+  }
+  if (clean.startsWith('page/')) {
+    return {
+      tab: 'page',
+      menuId: null,
+      pageSlug: decodeURIComponent(parts.slice(1).join('/') || ''),
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: null,
+    };
+  }
+  if (clean.startsWith('regional-hub/')) {
+    return { tab: 'regional-hub', menuId: null, userId: null, roleId: null, hubId: parts[1] || '', shippingModeId: null };
+  }
+  if (clean.startsWith('shipping-mode/')) {
+    return {
+      tab: 'shipping-mode',
+      menuId: null,
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: parts[1] || 'new',
+    };
+  }
+  if (clean.startsWith('role-faqs/')) {
+    return { tab: 'role-faqs', menuId: null, userId: null, roleId: parts[1] || '', hubId: null, shippingModeId: null };
+  }
+  if (clean.startsWith('role-videos/')) {
+    return { tab: 'role-videos', menuId: null, userId: null, roleId: parts[1] || '', hubId: null, shippingModeId: null };
+  }
+  if (clean.startsWith('dashboard/')) {
+    return {
+      tab: 'dashboard',
+      menuId: decodeURIComponent(parts[1] || ''),
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: null,
+    };
+  }
+  if (
+    [
+      'home',
+      'categories',
+      'cart',
+      'profile',
+      'login',
+      'dashboard',
+      'notifications',
+      'contact',
+      'about',
+      'privacy-policy',
+      'return-policy',
+      'refund-policy',
+      'banned',
+    ].includes(clean)
+  ) {
+    return { tab: clean, menuId: null, userId: null, roleId: null, hubId: null, shippingModeId: null };
+  }
+  return { tab: 'home', menuId: null, userId: null, roleId: null, hubId: null, shippingModeId: null };
+}
+
 function AppContent() {
-  const getRouteInfo = () => {
-    const hash = window.location.hash.replace('#', '').trim();
-    if (hash.startsWith('user-details/')) {
-      const parts = hash.split('/');
-      return { tab: 'user-details', userId: parts[1] || '', roleId: null, hubId: null };
-    }
-    if (hash.startsWith('page/')) {
-      const parts = hash.split('/');
-      return {
-        tab: 'page',
-        pageSlug: decodeURIComponent(parts.slice(1).join('/') || ''),
-        userId: null,
-        roleId: null,
-        hubId: null,
-      };
-    }
-    if (hash.startsWith('regional-hub/')) {
-      const parts = hash.split('/');
-      return { tab: 'regional-hub', userId: null, roleId: null, hubId: parts[1] || '', shippingModeId: null };
-    }
-    if (hash.startsWith('shipping-mode/')) {
-      const parts = hash.split('/');
-      return { tab: 'shipping-mode', userId: null, roleId: null, hubId: null, shippingModeId: parts[1] || 'new' };
-    }
-    if (hash.startsWith('role-faqs/')) {
-      const parts = hash.split('/');
-      return { tab: 'role-faqs', userId: null, roleId: parts[1] || '', hubId: null };
-    }
-    if (hash.startsWith('role-videos/')) {
-      const parts = hash.split('/');
-      return { tab: 'role-videos', userId: null, roleId: parts[1] || '', hubId: null };
-    }
-    if (
-      [
-        'home',
-        'categories',
-        'cart',
-        'profile',
-        'login',
-        'dashboard',
-        'notifications',
-        'contact',
-        'about',
-        'privacy-policy',
-        'return-policy',
-        'refund-policy',
-        'banned',
-      ].includes(hash)
-    ) {
-      return { tab: hash, userId: null, roleId: null, hubId: null };
-    }
-    return { tab: 'home', userId: null, roleId: null, hubId: null };
-  };
+  const getRouteInfo = () => parseHash(window.location.hash);
 
   const [routeInfo, setRouteInfo] = useState(getRouteInfo);
   const activeTab = routeInfo.tab;
@@ -118,7 +146,6 @@ function AppContent() {
   const { theme, setTheme, toggleTheme } = useTheme();
   const { toggleMobileSidebar } = useMobileSidebar();
   useNotificationSync(user?._id || user?.id);
-  const isDashboardRouteView = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode'].includes(activeTab);
 
   // Navigation with browser history sync
   const navigateTo = (tab, replace = false, customUserId = null) => {
@@ -145,6 +172,46 @@ function AppContent() {
       return;
     }
 
+    // Dashboard sub-page routes, e.g. "dashboard/media_gallery".
+    if (typeof tab === 'string' && tab.startsWith('dashboard/')) {
+      const menuId = tab.slice('dashboard/'.length);
+      const nextInfo = {
+        tab: 'dashboard',
+        menuId,
+        userId: null,
+        roleId: null,
+        hubId: null,
+        shippingModeId: null,
+      };
+      setRouteInfo(nextInfo);
+      const menuHash = `#dashboard/${menuId}`;
+      if (window.location.hash !== menuHash) {
+        if (replace) {
+          window.history.replaceState(nextInfo, '', menuHash);
+        } else {
+          window.history.pushState(nextInfo, '', menuHash);
+        }
+      }
+      return;
+    }
+
+    // Dashboard detail sub-pages (users, hubs, roles, shipping modes) also get
+    // their own deep links so they can be shared/bookmarked and survive reload.
+    const detailPrefixes = ['user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/'];
+    if (typeof tab === 'string' && detailPrefixes.some((prefix) => tab.startsWith(prefix))) {
+      const nextInfo = parseHash(`#${tab}`);
+      setRouteInfo(nextInfo);
+      const targetHash = `#${tab}`;
+      if (window.location.hash !== targetHash) {
+        if (replace) {
+          window.history.replaceState(nextInfo, '', targetHash);
+        } else {
+          window.history.pushState(nextInfo, '', targetHash);
+        }
+      }
+      return;
+    }
+
     setRouteInfo({ tab, userId: customUserId });
     const targetHash = tab === 'user-details' && customUserId ? `#user-details/${customUserId}` : `#${tab}`;
     if (window.location.hash !== targetHash) {
@@ -157,9 +224,17 @@ function AppContent() {
   };
 
   // Header role switcher handler
+  const isDashboardRouteView = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode'].includes(activeTab);
+  // On retail storefront pages the effective portal is "customer", even if the
+  // user has a management role selected in state (so the switcher reflects the
+  // page they're actually on and can jump to the management portal in one click).
+  const effectiveActiveRole = isDashboardRouteView ? activeRole : 'customer';
+
   const handleHeaderRoleSwitch = (newRole) => {
-    if (newRole === activeRole) return;
-    switchRole(newRole);
+    if (newRole === effectiveActiveRole) return;
+    if (newRole !== activeRole) {
+      switchRole(newRole);
+    }
     toast.info(`Switched portal to ${ROLE_CONFIG[newRole]?.label || newRole}`);
 
     if (newRole === 'customer') {
@@ -194,6 +269,12 @@ function AppContent() {
       window.removeEventListener('hashchange', handlePopState);
     };
   }, []);
+
+  // Reset scroll position to top whenever the route (tab / sub-page) changes,
+  // so navigating between pages always starts from the top.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [routeInfo]);
 
   // Auth & RBAC Guard: If already logged in and visiting login page, redirect according to role
   useEffect(() => {
@@ -242,12 +323,16 @@ function AppContent() {
       'refund-policy': 'Refund Policy',
       banned: 'Account Suspended',
     };
+    const dashboardMenuTitle =
+      activeTab === 'dashboard' && routeInfo.menuId ? humanizeMenuId(routeInfo.menuId) : '';
     setPageMeta({
-      title: `Bazardoot - ${titles[activeTab] || 'Ecommerce'}`,
+      title: dashboardMenuTitle
+        ? `Bazardoot - ${dashboardMenuTitle} · Operations Dashboard`
+        : `Bazardoot - ${titles[activeTab] || 'Ecommerce'}`,
       description: `Shop seamlessly on Bazardoot - Responsive web ecommerce experience for Desktop, Tablet, and Mobile with native Capacitor support.`,
       keywords: 'ecommerce, responsive, web app, mobile, shopping, bazardoot'
     });
-  }, [activeTab]);
+  }, [activeTab, routeInfo.menuId]);
 
   useEffect(() => {
     fetch('/api/health')
@@ -287,7 +372,7 @@ function AppContent() {
     { id: 'home', label: 'Home', icon: Home },
     { id: 'categories', label: 'Categories', icon: Grid },
     ...(isManagementActive ? [{ id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard }] : []),
-    ...(activeTab !== 'dashboard' ? [{ id: 'cart', label: 'Cart', icon: ShoppingBag, badge: '0' }] : []),
+    ...(!isDashboardRouteView ? [{ id: 'cart', label: 'Cart', icon: ShoppingBag, badge: '0' }] : []),
     { id: user ? 'profile' : 'login', label: user ? 'Profile' : 'Sign In', icon: user ? User : LogIn },
   ];
 
@@ -398,10 +483,10 @@ function AppContent() {
 
               {/* In Dashboard / User Details: Cart is REMOVED, Role Switcher is shown! */}
               {/* In Store: Cart is shown, and Role Switcher is shown if user has multiple roles */}
-              {['dashboard', 'user-details', 'role-faqs', 'role-videos'].includes(activeTab) ? (
+              {isDashboardRouteView ? (
                 <RoleSwitcherDropdown
                   user={user}
-                  activeRole={activeRole}
+                  activeRole={effectiveActiveRole}
                   onSwitchRole={handleHeaderRoleSwitch}
                 />
               ) : (
@@ -409,7 +494,7 @@ function AppContent() {
                   {user?.roles?.length > 1 && (
                     <RoleSwitcherDropdown
                       user={user}
-                      activeRole={activeRole}
+                      activeRole={effectiveActiveRole}
                       onSwitchRole={handleHeaderRoleSwitch}
                     />
                   )}
@@ -481,7 +566,7 @@ function AppContent() {
             {isDashboardRouteView && (
               <RoleSwitcherDropdown
                 user={user}
-                activeRole={activeRole}
+                activeRole={effectiveActiveRole}
                 onSwitchRole={handleHeaderRoleSwitch}
               />
             )}
@@ -565,6 +650,7 @@ function AppContent() {
         ) : ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode'].includes(activeTab) ? (
           <DashboardPage
             onNavigate={navigateTo}
+            viewingMenuId={activeTab === 'dashboard' ? routeInfo.menuId || null : null}
             viewingUserId={activeTab === 'user-details' ? targetUserId : null}
             viewingHubId={activeTab === 'regional-hub' ? routeInfo.hubId : null}
             viewingShippingModeId={activeTab === 'shipping-mode' ? routeInfo.shippingModeId : null}

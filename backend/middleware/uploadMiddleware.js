@@ -7,6 +7,7 @@ const UPLOADS_ROOT = path.resolve(__dirname, '../uploads');
 const USER_DOCS_ROOT = path.join(UPLOADS_ROOT, 'user-documents');
 const ROLE_VIDEOS_ROOT = path.join(UPLOADS_ROOT, 'role-videos');
 const TICKET_PHOTOS_ROOT = path.join(UPLOADS_ROOT, 'ticket-photos');
+const MEDIA_GALLERY_ROOT = path.join(UPLOADS_ROOT, 'media-gallery');
 
 const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
@@ -224,12 +225,106 @@ function uploadTicketPhotosMiddleware(req, res, next) {
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* Admin Media Gallery uploads                                        */
+/* ------------------------------------------------------------------ */
+
+const ALLOWED_MEDIA_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+]);
+
+const MEDIA_EXTENSION_BY_MIME = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/avif': '.avif',
+};
+
+const mediaStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const now = new Date();
+    const monthDir = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const targetDir = path.join(MEDIA_GALLERY_ROOT, monthDir);
+    try {
+      fs.mkdirSync(targetDir, { recursive: true });
+      cb(null, targetDir);
+    } catch (err) {
+      cb(err);
+    }
+  },
+  filename: (req, file, cb) => {
+    const ext =
+      MEDIA_EXTENSION_BY_MIME[file.mimetype] ||
+      (path.extname(file.originalname || '').toLowerCase() || '.png');
+    const safeExt = /^[.a-z0-9]+$/.test(ext) ? ext : '.png';
+    cb(null, `media-${Date.now()}-${Math.round(Math.random() * 1e9)}${safeExt}`);
+  },
+});
+
+const mediaFileFilter = (req, file, cb) => {
+  if (!ALLOWED_MEDIA_MIME_TYPES.has(file.mimetype)) {
+    return cb(
+      new Error('Unsupported file format. Only JPG, PNG, WEBP, GIF and AVIF images are allowed.')
+    );
+  }
+  cb(null, true);
+};
+
+const mediaUploader = multer({
+  storage: mediaStorage,
+  fileFilter: mediaFileFilter,
+  limits: {
+    fileSize: 15 * 1024 * 1024, // 15 MB per image
+    files: 20,
+  },
+});
+
+/**
+ * Express middleware wrapper for gallery uploads (1 to 20 images at once).
+ * Field name: `files`.
+ */
+function uploadMediaFilesMiddleware(req, res, next) {
+  const multiUpload = mediaUploader.array('files', 20);
+  multiUpload(req, res, (err) => {
+    if (err) {
+      if (err instanceof multer.MulterError) {
+        if (err.code === 'LIMIT_FILE_SIZE') {
+          return res.status(400).json({
+            status: 'fail',
+            message: 'Each image must be 15 MB or smaller.',
+          });
+        }
+        if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
+          return res.status(400).json({
+            status: 'fail',
+            message: 'You can upload up to 20 images at a time.',
+          });
+        }
+      }
+      return res.status(400).json({
+        status: 'fail',
+        message: err.message || 'Image upload validation failed',
+      });
+    }
+    next();
+  });
+}
+
 module.exports = {
   UPLOADS_ROOT,
   USER_DOCS_ROOT,
   ROLE_VIDEOS_ROOT,
   TICKET_PHOTOS_ROOT,
+  MEDIA_GALLERY_ROOT,
   uploadUserDocumentMiddleware,
   uploadRoleVideoMiddleware,
   uploadTicketPhotosMiddleware,
+  uploadMediaFilesMiddleware,
 };

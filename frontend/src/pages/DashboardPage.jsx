@@ -51,7 +51,9 @@ import {
   Moon,
   Truck,
   Columns3,
-  Newspaper
+  Newspaper,
+  Images,
+  Bot
 } from 'lucide-react';
 import { useAuth } from '../atoms/authAtom';
 import { useTheme } from '../atoms/themeAtom';
@@ -78,6 +80,8 @@ import ShippingModesPage from './ShippingModesPage';
 import ShippingModeFormPage from './ShippingModeFormPage';
 import FooterManagementPage from './FooterManagementPage';
 import PagesManagementPage from './PagesManagementPage';
+import MediaGalleryPage from './MediaGalleryPage';
+import AiConfigPage from './AiConfigPage';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 
@@ -197,6 +201,29 @@ const MENU_SCHEMA = [
     ],
   },
   {
+    // Media & AI: the gallery is available to every operational (non-customer)
+    // management role, but each user only sees/manages their own uploads.
+    category: 'Media & AI',
+    id: 'media_ai',
+    roles: ['*'], // All management roles
+    items: [
+      {
+        id: 'media_gallery',
+        label: 'Media Gallery',
+        icon: Images,
+        roles: ['*'], // Visible to all management roles; scoped by uploader server-side
+        breadcrumb: ['Dashboard', 'Media & AI', 'Media Gallery'],
+      },
+      {
+        id: 'ai_config',
+        label: 'AI Configuration',
+        icon: Bot,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Media & AI', 'AI Configuration'],
+      },
+    ],
+  },
+  {
     category: 'Governance & Regional',
     id: 'governance',
     roles: ['super_admin', 'admin', 'spm', 'dpm', 'franchise'],
@@ -268,8 +295,30 @@ const MENU_SCHEMA = [
   },
 ];
 
+/**
+ * Menu item lookup helper used for URL-based routing and RBAC route guards.
+ * Mirrors the sidebar visibility rules: a menu is reachable only when both its
+ * category and its item are authorized for the active role.
+ */
+function findMenuItem(menuId) {
+  for (const category of MENU_SCHEMA) {
+    const item = category.items.find((entry) => entry.id === menuId);
+    if (item) return { category, item };
+  }
+  return null;
+}
+
+function canAccessMenu(menuId, role) {
+  if (!menuId) return false;
+  const match = findMenuItem(menuId);
+  if (!match) return false;
+  const allows = (roles) => !roles || roles.includes('*') || role === 'super_admin' || roles.includes(role);
+  return allows(match.category.roles) && allows(match.item.roles);
+}
+
 export default function DashboardPage({
   onNavigate,
+  viewingMenuId = null,
   viewingUserId = null,
   viewingHubId = null,
   viewingRoleContent = null,
@@ -348,12 +397,11 @@ export default function DashboardPage({
     if (viewingHubId) return 'hubs';
     if (viewingRoleContent) return 'roles';
     if (viewingShippingModeId) return 'shipping_modes';
-    if (dashboardTarget?.menuId) {
-      const canManageTickets = activeRole === 'super_admin' || activeRole === 'admin';
-      if (dashboardTarget.menuId === 'manage_tickets' && !canManageTickets) {
-        return 'support_tickets';
-      }
+    if (dashboardTarget?.menuId && canAccessMenu(dashboardTarget.menuId, activeRole)) {
       return dashboardTarget.menuId;
+    }
+    if (viewingMenuId && canAccessMenu(viewingMenuId, activeRole)) {
+      return viewingMenuId;
     }
     return 'overview';
   });
@@ -374,6 +422,37 @@ export default function DashboardPage({
     }
     clearMenuTarget();
   }, [dashboardTarget?.nonce, dashboardTarget?.menuId, activeRole, clearMenuTarget]);
+
+  // URL-DRIVEN ROUTING: each dashboard page owns a bookmarkable hash link
+  // (e.g. #dashboard/media_gallery). The URL is the source of truth for
+  // which menu page is displayed, which also enables back/forward navigation.
+  useEffect(() => {
+    if (!viewingMenuId) return;
+    if (!canAccessMenu(viewingMenuId, activeRole)) {
+      toast.warning('Access restricted: your role cannot open that dashboard page.');
+      onNavigate?.('dashboard/overview', true);
+      setActiveMenuId('overview');
+      return;
+    }
+    setActiveMenuId(viewingMenuId);
+  }, [viewingMenuId, activeRole, onNavigate]);
+
+  // Keep the hash in sync with the active menu so the address bar always shows
+  // a shareable link for the current page (normalizes legacy "#dashboard").
+  useEffect(() => {
+    if (selectedUserId || selectedHubId || selectedRoleContent || selectedShippingModeId) return;
+    if (!activeMenuId) return;
+    const menuHash = `#dashboard/${activeMenuId}`;
+    if (window.location.hash === menuHash) return;
+    onNavigate?.(`dashboard/${activeMenuId}`, true);
+  }, [
+    activeMenuId,
+    selectedUserId,
+    selectedHubId,
+    selectedRoleContent,
+    selectedShippingModeId,
+    onNavigate,
+  ]);
 
   // Common pagination constant (15 items per page)
   const ITEMS_PER_PAGE = 15;
@@ -708,7 +787,7 @@ export default function DashboardPage({
     setSelectedUserId(null);
     setSelectedRoleContent(null);
     setSelectedHubId(hub._id);
-    window.history.pushState({ hubId: hub._id }, '', `#regional-hub/${hub._id}`);
+    onNavigate?.(`regional-hub/${hub._id}`);
   };
 
   return (
@@ -797,15 +876,8 @@ export default function DashboardPage({
                           setSelectedShippingModeId(null);
                           setActiveMenuId(item.id);
                           setMobileMenuOpen(false);
-                          if (
-                            window.location.hash.startsWith('#user-details/') ||
-                            window.location.hash.startsWith('#regional-hub/') ||
-                            window.location.hash.startsWith('#role-faqs/') ||
-                            window.location.hash.startsWith('#role-videos/') ||
-                            window.location.hash.startsWith('#shipping-mode/')
-                          ) {
-                            window.history.pushState(null, '', '#dashboard');
-                          }
+                          // Give every dashboard page its own shareable link.
+                          onNavigate?.(`dashboard/${item.id}`);
                         }}
                         type="button"
                         className={`w-full flex items-center space-x-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
@@ -926,9 +998,7 @@ export default function DashboardPage({
             userId={selectedUserId}
             onBackToDashboard={() => {
               setSelectedUserId(null);
-              if (window.location.hash.startsWith('#user-details/')) {
-                window.history.pushState(null, '', '#dashboard');
-              }
+              onNavigate?.('dashboard/users', true);
             }}
           />
         )}
@@ -941,15 +1011,13 @@ export default function DashboardPage({
             hubId={selectedHubId}
             onBackToHubs={() => {
               setSelectedHubId(null);
-              if (window.location.hash.startsWith('#regional-hub/')) {
-                window.history.pushState(null, '', '#dashboard');
-              }
+              onNavigate?.('dashboard/hubs', true);
             }}
             onViewUserProfile={(uId) => {
               setSelectedHubId(null);
               setSelectedUserId(uId);
               setActiveMenuId('users');
-              window.history.pushState({ userId: uId }, '', `#user-details/${uId}`);
+              onNavigate?.(`user-details/${uId}`);
             }}
           />
         )}
@@ -1615,9 +1683,7 @@ export default function DashboardPage({
             onBackToRoles={() => {
               setSelectedRoleContent(null);
               setActiveMenuId('roles');
-              if (window.location.hash.startsWith('#role-faqs/')) {
-                window.history.pushState(null, '', '#dashboard');
-              }
+              onNavigate?.('dashboard/roles', true);
             }}
           />
         )}
@@ -1628,9 +1694,7 @@ export default function DashboardPage({
             onBackToRoles={() => {
               setSelectedRoleContent(null);
               setActiveMenuId('roles');
-              if (window.location.hash.startsWith('#role-videos/')) {
-                window.history.pushState(null, '', '#dashboard');
-              }
+              onNavigate?.('dashboard/roles', true);
             }}
           />
         )}
@@ -1758,7 +1822,7 @@ export default function DashboardPage({
                                         roleId: r._id,
                                         roleLabel: r.displayName || r.name,
                                       });
-                                      window.history.pushState(null, '', `#role-faqs/${r._id}`);
+                                      onNavigate?.(`role-faqs/${r._id}`);
                                     }}
                                     className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                                   >
@@ -1773,7 +1837,7 @@ export default function DashboardPage({
                                         roleId: r._id,
                                         roleLabel: r.displayName || r.name,
                                       });
-                                      window.history.pushState(null, '', `#role-videos/${r._id}`);
+                                      onNavigate?.(`role-videos/${r._id}`);
                                     }}
                                     className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                                   >
@@ -1925,7 +1989,7 @@ export default function DashboardPage({
                                             roleId: r._id,
                                             roleLabel: r.displayName || r.name,
                                           });
-                                          window.history.pushState(null, '', `#role-faqs/${r._id}`);
+                                          onNavigate?.(`role-faqs/${r._id}`);
                                         }}
                                         className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                                       >
@@ -1941,7 +2005,7 @@ export default function DashboardPage({
                                             roleId: r._id,
                                             roleLabel: r.displayName || r.name,
                                           });
-                                          window.history.pushState(null, '', `#role-videos/${r._id}`);
+                                          onNavigate?.(`role-videos/${r._id}`);
                                         }}
                                         className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                                       >
@@ -2387,9 +2451,7 @@ export default function DashboardPage({
               initialMode={selectedShippingModeId === 'new' ? 'add' : shippingModeInitialMode}
               onBack={() => {
                 setSelectedShippingModeId(null);
-                if (window.location.hash.startsWith('#shipping-mode/')) {
-                  window.history.pushState(null, '', '#dashboard');
-                }
+                onNavigate?.('dashboard/shipping_modes', true);
               }}
             />
           )}
@@ -2406,6 +2468,23 @@ export default function DashboardPage({
           !selectedShippingModeId &&
           activeMenuId === 'pages' && <PagesManagementPage />}
 
+        {/* ======================================================== */}
+        {/* CONTENT VIEW: MEDIA & AI - GALLERY & AI CONFIGURATION     */}
+        {/* ======================================================== */}
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          activeMenuId === 'media_gallery' &&
+          hasRolePermission(['*']) && <MediaGalleryPage />}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          activeMenuId === 'ai_config' &&
+          hasRolePermission(['super_admin', 'admin']) && <AiConfigPage />}
+
         {!selectedUserId &&
           !selectedRoleContent &&
           !selectedHubId &&
@@ -2415,7 +2494,7 @@ export default function DashboardPage({
               onOpenForm={(id, mode = 'view') => {
                 setShippingModeInitialMode(mode);
                 setSelectedShippingModeId(id);
-                window.history.pushState(null, '', `#shipping-mode/${id}`);
+                onNavigate?.(`shipping-mode/${id}`);
               }}
             />
           )}

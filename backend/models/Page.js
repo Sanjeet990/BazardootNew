@@ -13,7 +13,6 @@ const PageSchema = new mongoose.Schema(
       unique: true,
       lowercase: true,
       trim: true,
-      index: true,
     },
     content: { type: String, default: '' },
     status: {
