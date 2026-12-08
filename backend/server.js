@@ -56,6 +56,9 @@ const notificationRoute = require('./route/notificationRoute');
 const hubRoute = require('./route/hubRoute');
 const shippingModeRoute = require('./route/shippingModeRoute');
 const unitRoute = require('./route/unitRoute');
+const categoryRoute = require('./route/categoryRoute');
+const offerRoute = require('./route/offerRoute');
+const couponRoute = require('./route/couponRoute');
 const mediaRoute = require('./route/mediaRoute');
 const aiConfigRoute = require('./route/aiConfigRoute');
 
@@ -72,6 +75,9 @@ app.use('/api/notifications', notificationRoute);
 app.use('/api/hubs', hubRoute);
 app.use('/api/shipping-modes', shippingModeRoute);
 app.use('/api/units', unitRoute);
+app.use('/api/categories', categoryRoute);
+app.use('/api/offers', offerRoute);
+app.use('/api/coupons', couponRoute);
 app.use('/api/media', mediaRoute);
 app.use('/api/ai-config', aiConfigRoute);
 

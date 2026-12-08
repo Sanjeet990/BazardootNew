@@ -54,7 +54,9 @@ import {
   Newspaper,
   Images,
   Bot,
-  Box
+  Box,
+  Shapes,
+  Tag
 } from 'lucide-react';
 import { useAuth } from '../atoms/authAtom';
 import { useTheme } from '../atoms/themeAtom';
@@ -81,6 +83,12 @@ import ShippingModesPage from './ShippingModesPage';
 import ShippingModeFormPage from './ShippingModeFormPage';
 import UnitsPage from './UnitsPage';
 import UnitsFormPage from './UnitsFormPage';
+import CategoriesPage from './CategoriesPage';
+import CategoryFormPage from './CategoryFormPage';
+import OffersPage from './OffersPage';
+import OfferFormPage from './OfferFormPage';
+import CouponsPage from './CouponsPage';
+import CouponFormPage from './CouponFormPage';
 import FooterManagementPage from './FooterManagementPage';
 import PagesManagementPage from './PagesManagementPage';
 import MediaGalleryPage from './MediaGalleryPage';
@@ -215,6 +223,33 @@ const MENU_SCHEMA = [
         roles: ['super_admin', 'admin'],
         breadcrumb: ['Dashboard', 'Catalog', 'Units'],
       },
+      {
+        id: 'categories',
+        label: 'Categories',
+        icon: Shapes,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Catalog', 'Categories'],
+      },
+    ],
+  },
+  {
+    category: 'Promotions',
+    id: 'promotions',
+    items: [
+      {
+        id: 'offers',
+        label: 'Offers',
+        icon: Tag,
+        roles: ['super_admin', 'admin', 'spm', 'dpm', 'seller'],
+        breadcrumb: ['Dashboard', 'Promotions', 'Offers'],
+      },
+      {
+        id: 'coupons',
+        label: 'Coupons',
+        icon: Ticket,
+        roles: ['super_admin', 'admin', 'sales_manager', 'customer_support_manager', 'seller'],
+        breadcrumb: ['Dashboard', 'Promotions', 'Coupons'],
+      },
     ],
   },
   {
@@ -341,6 +376,9 @@ export default function DashboardPage({
   viewingRoleContent = null,
   viewingShippingModeId = null,
   viewingUnitId = null,
+  viewingCategoryId = null,
+  viewingOfferId = null,
+  viewingCouponId = null,
 }) {
   const { user, activeRole, switchRole, logout } = useAuth();
   const { theme, setTheme } = useTheme();
@@ -357,6 +395,15 @@ export default function DashboardPage({
   // Selected Unit ID ('new' or ObjectId) when viewing/adding/editing on a separate page
   const [selectedUnitId, setSelectedUnitId] = useState(viewingUnitId);
   const [unitInitialMode, setUnitInitialMode] = useState('view');
+  // Selected Category ID ('new' or ObjectId) when viewing/adding/editing on a separate page
+  const [selectedCategoryId, setSelectedCategoryId] = useState(viewingCategoryId);
+  const [categoryInitialMode, setCategoryInitialMode] = useState('view');
+  // Selected Offer ID ('new' or ObjectId) when viewing/adding/editing on a separate page
+  const [selectedOfferId, setSelectedOfferId] = useState(viewingOfferId);
+  const [offerInitialMode, setOfferInitialMode] = useState('view');
+  // Selected Coupon ID ('new' or ObjectId) when viewing/adding/editing on a separate page
+  const [selectedCouponId, setSelectedCouponId] = useState(viewingCouponId);
+  const [couponInitialMode, setCouponInitialMode] = useState('view');
 
   useEffect(() => {
     setSelectedUserId(viewingUserId);
@@ -410,6 +457,45 @@ export default function DashboardPage({
     }
   }, [viewingUnitId]);
 
+  useEffect(() => {
+    setSelectedCategoryId(viewingCategoryId);
+    if (viewingCategoryId) {
+      setSelectedUserId(null);
+      setSelectedHubId(null);
+      setSelectedRoleContent(null);
+      setSelectedShippingModeId(null);
+      setSelectedUnitId(null);
+      setActiveMenuId('categories');
+    }
+  }, [viewingCategoryId]);
+
+  useEffect(() => {
+    setSelectedOfferId(viewingOfferId);
+    if (viewingOfferId) {
+      setSelectedUserId(null);
+      setSelectedHubId(null);
+      setSelectedRoleContent(null);
+      setSelectedShippingModeId(null);
+      setSelectedUnitId(null);
+      setSelectedCategoryId(null);
+      setActiveMenuId('offers');
+    }
+  }, [viewingOfferId]);
+
+  useEffect(() => {
+    setSelectedCouponId(viewingCouponId);
+    if (viewingCouponId) {
+      setSelectedUserId(null);
+      setSelectedHubId(null);
+      setSelectedRoleContent(null);
+      setSelectedShippingModeId(null);
+      setSelectedUnitId(null);
+      setSelectedCategoryId(null);
+      setSelectedOfferId(null);
+      setActiveMenuId('coupons');
+    }
+  }, [viewingCouponId]);
+
   // STRICT RBAC & ROUTE GUARD:
   // If user is operating under the customer role, they cannot access the operations dashboard.
   // Immediately redirect back to the retail store (/)!
@@ -431,6 +517,9 @@ export default function DashboardPage({
     if (viewingRoleContent) return 'roles';
     if (viewingShippingModeId) return 'shipping_modes';
     if (viewingUnitId) return 'units';
+    if (viewingCategoryId) return 'categories';
+    if (viewingOfferId) return 'offers';
+    if (viewingCouponId) return 'coupons';
     if (dashboardTarget?.menuId && canAccessMenu(dashboardTarget.menuId, activeRole)) {
       return dashboardTarget.menuId;
     }
@@ -474,7 +563,7 @@ export default function DashboardPage({
   // Keep the hash in sync with the active menu so the address bar always shows
   // a shareable link for the current page (normalizes legacy "#dashboard").
   useEffect(() => {
-    if (selectedUserId || selectedHubId || selectedRoleContent || selectedShippingModeId || selectedUnitId) return;
+    if (selectedUserId || selectedHubId || selectedRoleContent || selectedShippingModeId || selectedUnitId || selectedCategoryId || selectedOfferId || selectedCouponId) return;
     if (!activeMenuId) return;
     const menuHash = `#dashboard/${activeMenuId}`;
     if (window.location.hash === menuHash) return;
@@ -486,6 +575,9 @@ export default function DashboardPage({
     selectedRoleContent,
     selectedShippingModeId,
     selectedUnitId,
+    selectedCategoryId,
+    selectedOfferId,
+    selectedCouponId,
     onNavigate,
   ]);
 
@@ -910,6 +1002,9 @@ export default function DashboardPage({
                           setSelectedRoleContent(null);
                           setSelectedShippingModeId(null);
                           setSelectedUnitId(null);
+                          setSelectedCategoryId(null);
+                          setSelectedOfferId(null);
+                          setSelectedCouponId(null);
                           setActiveMenuId(item.id);
                           setMobileMenuOpen(false);
                           // Give every dashboard page its own shareable link.
@@ -2570,6 +2665,119 @@ export default function DashboardPage({
           )}
 
         {/* ======================================================== */}
+        {/* CONTENT VIEW: CATALOG - CATEGORIES                        */}
+        {/* Paginated list of catalog categories with Add / Edit / Delete */}
+        {/* ======================================================== */}
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          activeMenuId === 'categories' && (
+            <CategoriesPage
+              onOpenForm={(id, mode = 'view') => {
+                setCategoryInitialMode(mode);
+                setSelectedCategoryId(id);
+                onNavigate?.(`categories/${id}`);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          selectedCategoryId && (
+            <CategoryFormPage
+              categoryId={selectedCategoryId}
+              initialCategory={selectedCategoryId === 'new' ? 'add' : categoryInitialMode}
+              onBack={() => {
+                setSelectedCategoryId(null);
+                onNavigate?.('dashboard/categories', true);
+              }}
+            />
+          )}
+
+        {/* ======================================================== */}
+        {/* CONTENT VIEW: PROMOTIONS - OFFERS                           */}
+        {/* Paginated list of offers with Add / Edit / Delete / Invalidate */}
+        {/* ======================================================== */}
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedOfferId &&
+          activeMenuId === 'offers' && (
+            <OffersPage
+              onOpenForm={(id, mode = 'view') => {
+                setOfferInitialMode(mode);
+                setSelectedOfferId(id);
+                onNavigate?.(`offer/${id}`);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          selectedOfferId && (
+            <OfferFormPage
+              offerId={selectedOfferId}
+              initialOffer={selectedOfferId === 'new' ? 'add' : offerInitialMode}
+              onBack={() => {
+                setSelectedOfferId(null);
+                onNavigate?.('dashboard/offers', true);
+              }}
+            />
+          )}
+
+        {/* ======================================================== */}
+        {/* CONTENT VIEW: PROMOTIONS - COUPONS                          */}
+        {/* Paginated list of coupons with Add / Edit / Delete           */}
+        {/* ======================================================== */}
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedOfferId &&
+          !selectedCouponId &&
+          activeMenuId === 'coupons' && (
+            <CouponsPage
+              onOpenForm={(id, mode = 'view') => {
+                setCouponInitialMode(mode);
+                setSelectedCouponId(id);
+                onNavigate?.(`coupon/${id}`);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          selectedCouponId && (
+            <CouponFormPage
+              couponId={selectedCouponId}
+              initialCoupon={selectedCouponId === 'new' ? 'add' : couponInitialMode}
+              onBack={() => {
+                setSelectedCouponId(null);
+                onNavigate?.('dashboard/coupons', true);
+              }}
+            />
+          )}
+
+        {/* ======================================================== */}
         {/* CONTENT VIEW 6: SUPPORT - FAQS, VIDEOS & TICKETS         */}
         {/* ======================================================== */}
         {!selectedUserId && !selectedRoleContent && activeMenuId === 'support_faqs' && (
@@ -2903,38 +3111,6 @@ export default function DashboardPage({
                 </div>
               </div>
             </div>
-          </div>
-        )}
-
-        {/* Fallback for other items */}
-        {!selectedUserId &&
-          !selectedRoleContent &&
-          !selectedHubId &&
-          activeMenuId !== 'users' &&
-          activeMenuId !== 'roles' &&
-          activeMenuId !== 'document_types' &&
-          activeMenuId !== 'hubs' &&
-          activeMenuId !== 'overview' &&
-          activeMenuId !== 'contact_details' &&
-          activeMenuId !== 'about_us' &&
-          activeMenuId !== 'privacy_policy' &&
-          activeMenuId !== 'return_policy' &&
-          activeMenuId !== 'refund_policy' &&
-          activeMenuId !== 'footer_management' &&
-          activeMenuId !== 'pages' &&
-          activeMenuId !== 'shipping_modes' &&
-          activeMenuId !== 'units' &&
-          activeMenuId !== 'support_faqs' &&
-          activeMenuId !== 'support_videos' &&
-          activeMenuId !== 'support_tickets' &&
-          activeMenuId !== 'manage_tickets' && (
-          <div className="p-10 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-3xl space-y-2">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              {currentMenuItem?.label}
-            </h3>
-            <p className="text-xs text-slate-400">
-              Module active for role: {activeRole}. Content ledger configured for live operations.
-            </p>
           </div>
         )}
 

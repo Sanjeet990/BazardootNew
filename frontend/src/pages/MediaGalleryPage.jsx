@@ -404,7 +404,7 @@ export default function MediaGalleryPage() {
 
                 {/* Row actions (kept independent of the card click) */}
                 <div className="absolute top-1 right-1">
-                  <div className="rounded-lg bg-white/85 dark:bg-slate-900/85 backdrop-blur border border-white/40 dark:border-slate-700/60 shadow-sm">
+                  <div className="rounded-lg bg-white/85 dark:bg-slate-900/85 border border-white/40 dark:border-slate-700/60 shadow-sm">
                     <RowActionsMenu
                       actions={[
                         { label: 'View', icon: Eye, onClick: () => openViewer(asset) },
