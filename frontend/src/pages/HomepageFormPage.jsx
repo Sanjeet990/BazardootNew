@@ -20,6 +20,7 @@ import {
   Globe,
   MapPin,
   AlertCircle,
+  Store,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
@@ -31,6 +32,7 @@ const WIDGET_TYPES = [
   { type: 'slider', label: 'Slider', icon: Images, desc: 'Multi-image carousel with captions & links' },
   { type: 'horizontal_list', label: 'Horizontal List', icon: Columns3, desc: 'Horizontal strip of products or categories' },
   { type: 'vertical_list', label: 'Vertical List', icon: LayoutGrid, desc: 'Vertical grid of products or categories' },
+  { type: 'sellers', label: 'Sellers', icon: Store, desc: 'Independent sellers scoped by location' },
   { type: 'hyperlink', label: 'Hyperlink', icon: Link2, desc: 'Clickable link with custom styling' },
 ];
 
@@ -76,6 +78,17 @@ function createDefaultWidget(type) {
         config: {
           title: '',
           entityType: 'product',
+          itemIds: [],
+          limit: 8,
+        },
+        resolvedItems: [],
+      };
+    case 'sellers':
+      return {
+        id,
+        type,
+        config: {
+          title: '',
           itemIds: [],
           limit: 8,
         },
@@ -257,6 +270,196 @@ function EntityItemSelector({ entityType, selectedIds = [], selectedItemsMap, on
                         ₹{item.sellingPrice ?? item.mrp ?? 0}
                       </p>
                     )}
+                  </div>
+                </div>
+                <span
+                  className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 border ${
+                    isSelected
+                      ? 'bg-sky-600 border-sky-600 text-white'
+                      : 'border-slate-300 dark:border-slate-600'
+                  }`}
+                >
+                  {isSelected && <Check className="w-3 h-3" />}
+                </span>
+              </button>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Search & multi-select picker for Independent Sellers, automatically scoped to homepage state/district.
+ */
+function SellerSelector({ scope, stateName, districtName, selectedIds = [], selectedItemsMap, onToggleItem, onMoveItem }) {
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  const fetchSellers = useCallback(async () => {
+    if ((scope === 'state' && !stateName) || (scope === 'district' && !districtName)) {
+      setResults([]);
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await apiClient.get('/api/homepages/sellers/search', {
+        params: {
+          search: query.trim(),
+          scope: scope || 'global',
+          state: stateName || '',
+          district: districtName || '',
+        },
+      });
+      setResults(res.data?.data || []);
+    } catch {
+      setResults([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [query, scope, stateName, districtName]);
+
+  useEffect(() => {
+    const timer = setTimeout(fetchSellers, 200);
+    return () => clearTimeout(timer);
+  }, [fetchSellers]);
+
+  const scopeNotice =
+    scope === 'district'
+      ? districtName
+        ? `Showing independent sellers in ${districtName}${stateName ? `, ${stateName}` : ''}`
+        : 'Select a target district above to search sellers in that district'
+      : scope === 'state'
+      ? stateName
+        ? `Showing independent sellers in ${stateName}`
+        : 'Select a target state above to search sellers in that state'
+      : 'Showing independent sellers across all regions';
+
+  return (
+    <div className="space-y-3">
+      <div className="px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/60 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 flex items-center gap-2">
+        <MapPin className="w-3.5 h-3.5 shrink-0" />
+        <span>{scopeNotice}</span>
+      </div>
+
+      {/* Selected sellers */}
+      {selectedIds.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Selected Sellers ({selectedIds.length})
+          </p>
+          <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+            {selectedIds.map((id, idx) => {
+              const seller = selectedItemsMap.get(id);
+              const displayName = seller?.businessName || seller?.name || id;
+              const locText = [seller?.city, seller?.district, seller?.state].filter(Boolean).join(', ');
+              return (
+                <div
+                  key={id}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900/60"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-[11px] font-bold text-sky-600 dark:text-sky-400 w-4 shrink-0">
+                      {idx + 1}.
+                    </span>
+                    <div className="w-7 h-7 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-sky-600 dark:text-sky-400 shrink-0">
+                      <Store className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                        {displayName}
+                      </p>
+                      {locText && (
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{locText}</p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onMoveItem(idx, -1)}
+                      disabled={idx === 0}
+                      className="p-1 rounded-lg text-slate-500 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-30"
+                      title="Move Up"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onMoveItem(idx, 1)}
+                      disabled={idx === selectedIds.length - 1}
+                      className="p-1 rounded-lg text-slate-500 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-30"
+                      title="Move Down"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleItem(seller || { _id: id })}
+                      className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                      title="Remove"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Search box */}
+      <div className="relative">
+        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search independent sellers by name, store, or city..."
+          className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+        />
+      </div>
+
+      {/* Results list */}
+      <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+        {loading ? (
+          <div className="p-4 flex items-center justify-center text-xs text-slate-400 gap-2">
+            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            <span>Searching sellers...</span>
+          </div>
+        ) : results.length === 0 ? (
+          <div className="p-4 text-center text-xs text-slate-400">
+            No matching sellers found for this region.
+          </div>
+        ) : (
+          results.map((seller) => {
+            const isSelected = selectedIds.includes(seller._id);
+            const locText = [seller.city, seller.district, seller.state].filter(Boolean).join(', ');
+            return (
+              <button
+                key={seller._id}
+                type="button"
+                onClick={() => onToggleItem(seller)}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left transition-colors ${
+                  isSelected
+                    ? 'bg-sky-50/70 dark:bg-sky-950/30'
+                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-sky-600 dark:text-sky-400 shrink-0">
+                    <Store className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                      {seller.businessName || seller.name}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {seller.name}{locText ? ` • ${locText}` : ''}
+                    </p>
                   </div>
                 </div>
                 <span
@@ -1128,6 +1331,52 @@ export default function HomepageFormPage({ homepage, onBack, onSaved, onPreview 
                         selectedIds={cfg.itemIds || []}
                         selectedItemsMap={itemsCache}
                         onToggleItem={(item) => handleToggleListItem(idx, item)}
+                        onMoveItem={(itemIdx, dir) => handleMoveListItem(idx, itemIdx, dir)}
+                      />
+                    </div>
+                  )}
+
+                  {widget.type === 'sellers' && (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                            Section Title *
+                          </label>
+                          <input
+                            type="text"
+                            value={cfg.title || ''}
+                            onChange={(e) => updateWidgetConfig(idx, { title: e.target.value })}
+                            placeholder="e.g., Featured Local Sellers"
+                            className="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                            Max Sellers Limit
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={50}
+                            value={cfg.limit ?? 8}
+                            onChange={(e) =>
+                              updateWidgetConfig(idx, {
+                                limit: Math.max(1, Math.min(50, Number(e.target.value) || 1)),
+                              })
+                            }
+                            className="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+                          />
+                        </div>
+                      </div>
+
+                      <SellerSelector
+                        scope={scope}
+                        stateName={stateName}
+                        districtName={districtName}
+                        selectedIds={cfg.itemIds || []}
+                        selectedItemsMap={itemsCache}
+                        onToggleItem={(seller) => handleToggleListItem(idx, seller)}
                         onMoveItem={(itemIdx, dir) => handleMoveListItem(idx, itemIdx, dir)}
                       />
                     </div>

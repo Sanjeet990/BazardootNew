@@ -104,13 +104,13 @@ export const ROLE_CONFIG = {
 };
 
 export default function RoleSelectorModal({ isOpen, roles = [], currentRole, onSelectRole, onClose }) {
-  if (!isOpen || !roles || roles.length === 0) return null;
-
   const [selectedRole, setSelectedRole] = useState(() => {
     if (currentRole && roles.includes(currentRole)) return currentRole;
     // Prefer non-customer role first if available
-    return roles.find((r) => r !== 'customer') || 'customer';
+    return roles.find((r) => r !== 'customer') || roles[0] || 'customer';
   });
+
+  if (!isOpen || !roles || roles.length === 0) return null;
 
   const handleConfirm = () => {
     if (selectedRole) {

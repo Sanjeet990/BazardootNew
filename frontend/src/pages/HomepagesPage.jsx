@@ -336,6 +336,10 @@ export default function HomepagesPage({ onPreviewHomepage }) {
                           `${w.config?.title || 'Untitled'} • ${w.config?.entityType || 'product'} (${
                             w.config?.itemIds?.length || 0
                           } selected, limit ${w.config?.limit || 8})`}
+                        {w.type === 'sellers' &&
+                          `${w.config?.title || 'Sellers'} • ${w.config?.itemIds?.length || 0} seller(s) selected, limit ${
+                            w.config?.limit || 8
+                          }`}
                         {w.type === 'hyperlink' && `${w.config?.text || 'Link'} → ${w.config?.url || ''}`}
                       </p>
                     </div>

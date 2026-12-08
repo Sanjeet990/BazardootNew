@@ -8,6 +8,8 @@ import {
   Package,
   Shapes,
   RefreshCw,
+  Store,
+  MapPin,
 } from 'lucide-react';
 import apiClient from '../utils/apiClient';
 import { useDeliveryLocation } from '../atoms/locationAtom';
@@ -440,6 +442,51 @@ export default function HomepageRenderer({
                       <ProductCard key={item._id} product={item} onSelect={onSelectProduct} />
                     )
                   )}
+                </div>
+              </section>
+            );
+          }
+
+          if (widget.type === 'sellers') {
+            const sellers = widget.resolvedItems || [];
+            if (sellers.length === 0) return null;
+            return (
+              <section key={widget.id} className="px-3 md:px-0 space-y-3">
+                {cfg.title && (
+                  <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+                    {cfg.title}
+                  </h3>
+                )}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 md:gap-4">
+                  {sellers.map((seller) => {
+                    const locText = [seller.city, seller.district, seller.state].filter(Boolean).join(', ');
+                    return (
+                      <button
+                        key={seller._id}
+                        type="button"
+                        onClick={() => handleOpenLink(`seller/${seller._id}`)}
+                        className="text-left bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-xs hover:shadow-md hover:border-sky-500/50 transition-all flex flex-col gap-2.5 group"
+                      >
+                        <div className="w-11 h-11 rounded-2xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+                          <Store className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                            {seller.businessName || seller.name}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {seller.name}
+                          </p>
+                          {locText && (
+                            <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1 pt-1 truncate">
+                              <MapPin className="w-3 h-3 text-indigo-500 shrink-0" />
+                              <span className="truncate">{locText}</span>
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </section>
             );

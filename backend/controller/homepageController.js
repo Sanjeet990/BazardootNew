@@ -10,7 +10,7 @@ const GLOBAL_MANAGER_ROLES = ['super_admin', 'admin', 'customer_support_manager'
 const REGIONAL_MANAGER_ROLES = ['spm', 'dpm'];
 const ALL_ALLOWED_ROLES = [...GLOBAL_MANAGER_ROLES, ...REGIONAL_MANAGER_ROLES];
 
-const VALID_WIDGET_TYPES = ['text', 'banner', 'slider', 'horizontal_list', 'vertical_list', 'hyperlink'];
+const VALID_WIDGET_TYPES = ['text', 'banner', 'slider', 'horizontal_list', 'vertical_list', 'hyperlink', 'sellers'];
 
 const escapeRegex = (str = '') => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -207,6 +207,22 @@ function sanitizeWidgets(rawWidgets) {
         };
       }
 
+      if (w.type === 'sellers') {
+        const rawIds = Array.isArray(cfg.itemIds) ? cfg.itemIds : [];
+        const itemIds = rawIds.map((item) => String(item || '').trim()).filter(Boolean);
+        const parsedLimit = Number(cfg.limit);
+        const limit = Number.isFinite(Number(parsedLimit)) && parsedLimit > 0 ? Math.min(Math.floor(parsedLimit), 50) : 10;
+        return {
+          id,
+          type: 'sellers',
+          config: {
+            title: String(cfg.title || '').trim(),
+            itemIds,
+            limit,
+          },
+        };
+      }
+
       // hyperlink
       return {
         id,
@@ -230,6 +246,7 @@ async function hydrateWidgets(widgets = [], { includeUnapprovedProducts = false 
 
   const productIds = new Set();
   const categoryIds = new Set();
+  const sellerIds = new Set();
 
   widgets.forEach((w) => {
     if ((w.type === 'horizontal_list' || w.type === 'vertical_list') && Array.isArray(w.config?.itemIds)) {
@@ -237,10 +254,14 @@ async function hydrateWidgets(widgets = [], { includeUnapprovedProducts = false 
       w.config.itemIds.forEach((id) => {
         if (mongoose.Types.ObjectId.isValid(id)) targetSet.add(id);
       });
+    } else if (w.type === 'sellers' && Array.isArray(w.config?.itemIds)) {
+      w.config.itemIds.forEach((id) => {
+        if (mongoose.Types.ObjectId.isValid(id)) sellerIds.add(id);
+      });
     }
   });
 
-  const [products, categories] = await Promise.all([
+  const [products, categories, sellers] = await Promise.all([
     productIds.size > 0
       ? Product.find({
           _id: { $in: Array.from(productIds) },
@@ -258,12 +279,47 @@ async function hydrateWidgets(widgets = [], { includeUnapprovedProducts = false 
           .select('name description coverImage icon')
           .lean()
       : [],
+    sellerIds.size > 0
+      ? User.find({
+          _id: { $in: Array.from(sellerIds) },
+          roles: 'seller',
+          isActive: true,
+        })
+          .select('name sellerStoreAddress.businessName sellerStoreAddress.city sellerStoreAddress.district sellerStoreAddress.state')
+          .lean()
+      : [],
   ]);
 
   const productMap = new Map(products.map((p) => [p._id.toString(), p]));
   const categoryMap = new Map(categories.map((c) => [c._id.toString(), c]));
+  const sellerMap = new Map(
+    sellers.map((s) => [
+      s._id.toString(),
+      {
+        _id: s._id,
+        name: s.name,
+        businessName: s.sellerStoreAddress?.businessName || s.name,
+        city: s.sellerStoreAddress?.city || '',
+        district: s.sellerStoreAddress?.district || '',
+        state: s.sellerStoreAddress?.state || '',
+      },
+    ])
+  );
 
   return widgets.map((w) => {
+    if (w.type === 'sellers') {
+      const cfg = w.config || {};
+      const limit = Number(cfg.limit) > 0 ? Number(cfg.limit) : 10;
+      const resolvedItems = (Array.isArray(cfg.itemIds) ? cfg.itemIds : [])
+        .map((id) => sellerMap.get(String(id)))
+        .filter(Boolean)
+        .slice(0, limit);
+      return {
+        ...w,
+        resolvedItems,
+      };
+    }
+
     if (w.type !== 'horizontal_list' && w.type !== 'vertical_list') {
       return w;
     }
@@ -1085,9 +1141,96 @@ const deleteHomepage = async (req, res) => {
   }
 };
 
+/**
+ * @desc    Search independent sellers scoped by homepage target (global, state, or district)
+ * @route   GET /api/homepages/sellers/search
+ * @access  Protected (super_admin, admin, customer_support_manager, spm, dpm)
+ */
+const searchHomepageSellers = async (req, res) => {
+  try {
+    const activeRole = getEffectiveActiveRole(req);
+    const search = String(req.query.search || '').trim();
+    const scope = String(req.query.scope || 'global').trim();
+    const state = String(req.query.state || '').trim();
+    const district = String(req.query.district || '').trim();
+
+    const conditions = [{ roles: 'seller', isActive: true }];
+
+    // Enforce location scoping based on homepage scope (and SPM/DPM role)
+    if (scope === 'state' || activeRole === 'spm') {
+      if (!state) {
+        return res.json({ success: true, data: [] });
+      }
+      const stateRx = new RegExp(`^${escapeRegex(state)}$`, 'i');
+      conditions.push({
+        $or: [
+          { 'sellerStoreAddress.state': stateRx },
+          { assignedRoles: { $elemMatch: { role: 'seller', isActive: { $ne: false }, 'jurisdiction.state': stateRx } } },
+        ],
+      });
+    } else if (scope === 'district' || activeRole === 'dpm') {
+      if (!district) {
+        return res.json({ success: true, data: [] });
+      }
+      const districtRx = new RegExp(`^${escapeRegex(district)}$`, 'i');
+      const districtOr = [
+        { 'sellerStoreAddress.district': districtRx },
+        { assignedRoles: { $elemMatch: { role: 'seller', isActive: { $ne: false }, 'jurisdiction.district': districtRx } } },
+      ];
+      conditions.push({ $or: districtOr });
+
+      if (state) {
+        const stateRx = new RegExp(`^${escapeRegex(state)}$`, 'i');
+        conditions.push({
+          $or: [
+            { 'sellerStoreAddress.state': stateRx },
+            { assignedRoles: { $elemMatch: { role: 'seller', isActive: { $ne: false }, 'jurisdiction.state': stateRx } } },
+          ],
+        });
+      }
+    }
+
+    if (search) {
+      const rx = new RegExp(escapeRegex(search), 'i');
+      conditions.push({
+        $or: [
+          { name: rx },
+          { email: rx },
+          { mobile: rx },
+          { 'sellerStoreAddress.businessName': rx },
+          { 'sellerStoreAddress.city': rx },
+          { 'sellerStoreAddress.district': rx },
+          { 'sellerStoreAddress.state': rx },
+        ],
+      });
+    }
+
+    const sellers = await User.find({ $and: conditions })
+      .select('name email mobile sellerStoreAddress.businessName sellerStoreAddress.city sellerStoreAddress.district sellerStoreAddress.state')
+      .sort({ name: 1 })
+      .limit(25)
+      .lean();
+
+    const formatted = sellers.map((s) => ({
+      _id: s._id,
+      name: s.name,
+      businessName: s.sellerStoreAddress?.businessName || s.name,
+      city: s.sellerStoreAddress?.city || '',
+      district: s.sellerStoreAddress?.district || '',
+      state: s.sellerStoreAddress?.state || '',
+    }));
+
+    return res.json({ success: true, data: formatted });
+  } catch (err) {
+    console.error('searchHomepageSellers Error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to search sellers.' });
+  }
+};
+
 module.exports = {
   getStorefrontHomepage,
   getMyJurisdictions,
+  searchHomepageSellers,
   getHomepages,
   getHomepageRequests,
   getHomepageById,

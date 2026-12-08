@@ -4,6 +4,7 @@ const { protect, restrictTo, optionalValidateToken } = require('../middleware/au
 const {
   getStorefrontHomepage,
   getMyJurisdictions,
+  searchHomepageSellers,
   getHomepages,
   getHomepageRequests,
   getHomepageById,
@@ -23,6 +24,7 @@ router.get('/storefront', optionalValidateToken, getStorefrontHomepage);
 
 // Protected management endpoints
 router.get('/my-jurisdictions', protect, restrictTo(...ALL_HOMEPAGE_MANAGERS), getMyJurisdictions);
+router.get('/sellers/search', protect, restrictTo(...ALL_HOMEPAGE_MANAGERS), searchHomepageSellers);
 router.get('/requests', protect, restrictTo(...GLOBAL_HOMEPAGE_APPROVERS), getHomepageRequests);
 router.get('/', protect, restrictTo(...ALL_HOMEPAGE_MANAGERS), getHomepages);
 router.get('/:id', protect, restrictTo(...ALL_HOMEPAGE_MANAGERS), getHomepageById);

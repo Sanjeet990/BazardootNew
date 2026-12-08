@@ -10,7 +10,7 @@ const HomepageWidgetSchema = new mongoose.Schema(
     type: {
       type: String,
       required: true,
-      enum: ['text', 'banner', 'slider', 'horizontal_list', 'vertical_list', 'hyperlink'],
+      enum: ['text', 'banner', 'slider', 'horizontal_list', 'vertical_list', 'hyperlink', 'sellers'],
     },
     config: {
       type: mongoose.Schema.Types.Mixed,

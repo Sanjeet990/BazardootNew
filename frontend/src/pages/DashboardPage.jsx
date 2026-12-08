@@ -694,11 +694,16 @@ export default function DashboardPage({
   useEffect(() => {
     if (selectedUserId || selectedHubId || selectedRoleContent || selectedShippingModeId || selectedUnitId || selectedCategoryId || selectedProductId || selectedCommissionId || selectedGstId || selectedOfferId || selectedCouponId) return;
     if (!activeMenuId) return;
+    if (viewingMenuId && viewingMenuId !== activeMenuId && canAccessMenu(viewingMenuId, activeRole)) {
+      return;
+    }
     const menuHash = `#dashboard/${activeMenuId}`;
     if (window.location.hash === menuHash) return;
     onNavigate?.(`dashboard/${activeMenuId}`, true);
   }, [
     activeMenuId,
+    viewingMenuId,
+    activeRole,
     selectedUserId,
     selectedHubId,
     selectedRoleContent,
