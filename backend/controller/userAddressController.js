@@ -20,6 +20,40 @@ function normalizeIndianMobile(raw) {
 }
 
 /**
+ * Validate and normalize an optional latitude/longitude pair.
+ * Both coordinates must be supplied together (or both omitted).
+ * Returns { error } on validation failure or { latitude, longitude } on success.
+ */
+function normalizeCoordinates(body = {}) {
+  const rawLat = body.latitude;
+  const rawLng = body.longitude;
+  const hasLat = rawLat !== undefined && rawLat !== null && String(rawLat).trim() !== '';
+  const hasLng = rawLng !== undefined && rawLng !== null && String(rawLng).trim() !== '';
+
+  if (!hasLat && !hasLng) {
+    return { latitude: null, longitude: null };
+  }
+  if (hasLat !== hasLng) {
+    return { error: 'Latitude and longitude must be provided together' };
+  }
+
+  const latitude = Number(rawLat);
+  const longitude = Number(rawLng);
+
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+    return { error: 'Latitude must be a valid number between -90 and 90' };
+  }
+  if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+    return { error: 'Longitude must be a valid number between -180 and 180' };
+  }
+
+  return {
+    latitude: Number(latitude.toFixed(6)),
+    longitude: Number(longitude.toFixed(6)),
+  };
+}
+
+/**
  * Validate and normalize an Indian shipping address payload.
  * Returns { error } on validation failure or { data } on success.
  */
@@ -65,6 +99,11 @@ async function validateAddressPayload(body) {
     return { error: 'Please enter a valid 6-digit Indian PIN code' };
   }
 
+  const coordinates = normalizeCoordinates(body);
+  if (coordinates.error) {
+    return { error: coordinates.error };
+  }
+
   // Verify State exists in India States master collection if seeded
   const matchedState = await State.findOne({
     name: { $regex: new RegExp(`^${state.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
@@ -86,6 +125,8 @@ async function validateAddressPayload(body) {
       district,
       state: canonicalState,
       pincode,
+      latitude: coordinates.latitude,
+      longitude: coordinates.longitude,
       country: 'India',
       deliveryInstructions,
       hasIsDefault,
@@ -412,6 +453,14 @@ async function handleBusinessAddressUpdate(req, res, { roleKey, roleLabel, field
       });
     }
 
+    const coordinates = normalizeCoordinates(req.body);
+    if (coordinates.error) {
+      return res.status(400).json({
+        status: 'fail',
+        message: coordinates.error,
+      });
+    }
+
     let storeTimingPayload;
     if (roleKey === 'seller') {
       const rawTiming = req.body.storeTiming && typeof req.body.storeTiming === 'object'
@@ -456,6 +505,8 @@ async function handleBusinessAddressUpdate(req, res, { roleKey, roleLabel, field
       district,
       state: matchedState ? matchedState.name : state,
       pincode,
+      latitude: coordinates.latitude,
+      longitude: coordinates.longitude,
       country: 'India',
       ...(roleKey === 'seller'
         ? { fssaiLicenseNo, storeTiming: storeTimingPayload }

@@ -53,6 +53,18 @@ const BusinessLocationFields = {
     default: '',
     trim: true,
   },
+  latitude: {
+    type: Number,
+    default: null,
+    min: [-90, 'Latitude must be between -90 and 90'],
+    max: [90, 'Latitude must be between -90 and 90'],
+  },
+  longitude: {
+    type: Number,
+    default: null,
+    min: [-180, 'Longitude must be between -180 and 180'],
+    max: [180, 'Longitude must be between -180 and 180'],
+  },
   country: {
     type: String,
     default: 'India',
@@ -382,6 +394,18 @@ const UserSchema = new mongoose.Schema(
             type: String,
             required: [true, '6-digit Indian PIN code is required'],
             trim: true,
+          },
+          latitude: {
+            type: Number,
+            default: null,
+            min: [-90, 'Latitude must be between -90 and 90'],
+            max: [90, 'Latitude must be between -90 and 90'],
+          },
+          longitude: {
+            type: Number,
+            default: null,
+            min: [-180, 'Longitude must be between -180 and 180'],
+            max: [180, 'Longitude must be between -180 and 180'],
           },
           country: {
             type: String,

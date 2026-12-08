@@ -402,6 +402,27 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
                     <span>FSSAI: {addressObj.fssaiLicenseNo}</span>
                   </span>
                 )}
+
+                {addressObj.latitude != null && addressObj.longitude != null ? (
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${addressObj.latitude},${addressObj.longitude}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors"
+                  >
+                    <MapPin className="w-3 h-3" />
+                    <span>
+                      GPS: {Number(addressObj.latitude).toFixed(6)},{' '}
+                      {Number(addressObj.longitude).toFixed(6)}
+                    </span>
+                    <ExternalLink className="w-3 h-3 opacity-70" />
+                  </a>
+                ) : (
+                  <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                    <MapPin className="w-3 h-3" />
+                    <span>GPS location not pinned</span>
+                  </span>
+                )}
               </div>
 
               {mode === 'seller' && (
@@ -1533,6 +1554,20 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
                           <p className="text-[11px] text-slate-500 dark:text-slate-400">
                             {addr.state}, {addr.country || 'India'}
                           </p>
+                          {addr.latitude != null && addr.longitude != null && (
+                            <a
+                              href={`https://www.google.com/maps/search/?api=1&query=${addr.latitude},${addr.longitude}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center space-x-1 text-[11px] font-mono font-semibold text-sky-600 dark:text-sky-400 hover:underline pt-0.5"
+                            >
+                              <MapPin className="w-3 h-3 shrink-0" />
+                              <span>
+                                Lat {Number(addr.latitude).toFixed(6)}, Lng{' '}
+                                {Number(addr.longitude).toFixed(6)}
+                              </span>
+                            </a>
+                          )}
                         </div>
 
                         {addr.deliveryInstructions && (

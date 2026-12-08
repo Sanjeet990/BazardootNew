@@ -45,6 +45,7 @@ import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import ContactUsPage from './pages/ContactUsPage';
 import AboutUsPage from './pages/AboutUsPage';
+import CustomPage from './pages/CustomPage';
 import UserDetailsPage from './pages/UserDetailsPage';
 import NotificationsPage from './pages/NotificationsPage';
 import BannedScreen from './components/BannedScreen';
@@ -58,6 +59,16 @@ function AppContent() {
     if (hash.startsWith('user-details/')) {
       const parts = hash.split('/');
       return { tab: 'user-details', userId: parts[1] || '', roleId: null, hubId: null };
+    }
+    if (hash.startsWith('page/')) {
+      const parts = hash.split('/');
+      return {
+        tab: 'page',
+        pageSlug: decodeURIComponent(parts.slice(1).join('/') || ''),
+        userId: null,
+        roleId: null,
+        hubId: null,
+      };
     }
     if (hash.startsWith('regional-hub/')) {
       const parts = hash.split('/');
@@ -111,6 +122,29 @@ function AppContent() {
 
   // Navigation with browser history sync
   const navigateTo = (tab, replace = false, customUserId = null) => {
+    // Custom page route target, e.g. footer link target "page/<slug>".
+    if (typeof tab === 'string' && tab.startsWith('page/')) {
+      const pageSlug = decodeURIComponent(tab.slice('page/'.length));
+      const nextInfo = {
+        tab: 'page',
+        pageSlug,
+        userId: null,
+        roleId: null,
+        hubId: null,
+        shippingModeId: null,
+      };
+      setRouteInfo(nextInfo);
+      const pageHash = `#page/${encodeURIComponent(pageSlug)}`;
+      if (window.location.hash !== pageHash) {
+        if (replace) {
+          window.history.replaceState(nextInfo, '', pageHash);
+        } else {
+          window.history.pushState(nextInfo, '', pageHash);
+        }
+      }
+      return;
+    }
+
     setRouteInfo({ tab, userId: customUserId });
     const targetHash = tab === 'user-details' && customUserId ? `#user-details/${customUserId}` : `#${tab}`;
     if (window.location.hash !== targetHash) {
@@ -194,7 +228,7 @@ function AppContent() {
 
   // Update Page Title and Meta Tags based on active view
   useEffect(() => {
-    if (['profile', 'login', 'user-details', 'regional-hub', 'role-faqs', 'role-videos'].includes(activeTab)) return;
+    if (['profile', 'login', 'page', 'user-details', 'regional-hub', 'role-faqs', 'role-videos'].includes(activeTab)) return;
 
     const titles = {
       home: 'Home',
@@ -546,6 +580,11 @@ function AppContent() {
           <NotificationsPage onNavigate={navigateTo} />
         ) : activeTab === 'contact' ? (
           <ContactUsPage onBackToHome={() => navigateTo('home')} />
+        ) : activeTab === 'page' ? (
+          <CustomPage
+            slug={routeInfo.pageSlug}
+            onBackToHome={() => navigateTo('home')}
+          />
         ) : ['about', 'privacy-policy', 'return-policy', 'refund-policy'].includes(activeTab) ? (
           <AboutUsPage
             pageKey={

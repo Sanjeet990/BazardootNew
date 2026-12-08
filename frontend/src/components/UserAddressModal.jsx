@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import {
   X,
   MapPin,
+  MapPinned,
   Home,
   Briefcase,
   Phone,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
+import LocationPickerMap from './LocationPickerMap';
 
 const ADDRESS_LABELS = [
   { id: 'Home', label: 'Home', icon: Home },
@@ -57,6 +59,8 @@ export default function UserAddressModal({
   const [city, setCity] = useState('');
   const [stateName, setStateName] = useState('');
   const [district, setDistrict] = useState('');
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
   const [deliveryInstructions, setDeliveryInstructions] = useState('');
   const [isDefault, setIsDefault] = useState(false);
 
@@ -103,6 +107,8 @@ export default function UserAddressModal({
       setCity(addressToEdit.city || '');
       setStateName(addressToEdit.state || '');
       setDistrict(addressToEdit.district || '');
+      setLatitude(addressToEdit.latitude ?? '');
+      setLongitude(addressToEdit.longitude ?? '');
       setDeliveryInstructions(addressToEdit.deliveryInstructions || '');
       setIsDefault(Boolean(addressToEdit.isDefault));
     } else {
@@ -118,6 +124,8 @@ export default function UserAddressModal({
       setCity('');
       setStateName('');
       setDistrict('');
+      setLatitude('');
+      setLongitude('');
       setDeliveryInstructions('');
       setIsDefault(!hasExistingAddresses);
     }
@@ -183,6 +191,32 @@ export default function UserAddressModal({
       return;
     }
 
+    const rawLat = String(latitude ?? '').trim();
+    const rawLng = String(longitude ?? '').trim();
+    const hasLat = rawLat !== '';
+    const hasLng = rawLng !== '';
+    let finalLatitude = null;
+    let finalLongitude = null;
+
+    if (hasLat !== hasLng) {
+      toast.warning('Enter both latitude and longitude, or pick the exact point on the map');
+      return;
+    }
+    if (hasLat && hasLng) {
+      finalLatitude = Number(rawLat);
+      finalLongitude = Number(rawLng);
+      if (!Number.isFinite(finalLatitude) || finalLatitude < -90 || finalLatitude > 90) {
+        toast.warning('Latitude must be a number between -90 and 90');
+        return;
+      }
+      if (!Number.isFinite(finalLongitude) || finalLongitude < -180 || finalLongitude > 180) {
+        toast.warning('Longitude must be a number between -180 and 180');
+        return;
+      }
+      finalLatitude = Number(finalLatitude.toFixed(6));
+      finalLongitude = Number(finalLongitude.toFixed(6));
+    }
+
     const payload = {
       label,
       recipientName: recipientName.trim(),
@@ -195,6 +229,8 @@ export default function UserAddressModal({
       city: city.trim(),
       district: district.trim(),
       state: stateName.trim(),
+      latitude: finalLatitude,
+      longitude: finalLongitude,
       deliveryInstructions: deliveryInstructions.trim(),
       isDefault,
     };
@@ -473,6 +509,76 @@ export default function UserAddressModal({
                     required
                   />
                 )}
+              </div>
+            </div>
+
+            {/* Exact Latitude / Longitude with Map Picker */}
+            <div className="p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="flex items-center space-x-2">
+                <MapPinned className="w-4 h-4 text-sky-500 shrink-0" />
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                    Exact Location (Latitude &amp; Longitude)
+                  </h4>
+                  <p className="text-[11px] text-slate-400">
+                    Pin the precise delivery point on the map for accurate routing.
+                  </p>
+                </div>
+              </div>
+
+              <LocationPickerMap
+                latitude={latitude}
+                longitude={longitude}
+                onChange={({ latitude: lat, longitude: lng }) => {
+                  setLatitude(lat === null ? '' : String(lat));
+                  setLongitude(lng === null ? '' : String(lng));
+                }}
+                onAddressResolved={({ pincode: detectedPin, city: detectedCity }) => {
+                  if (detectedPin) {
+                    const cleanPin = String(detectedPin).replace(/\D/g, '').slice(0, 6);
+                    if (cleanPin.length === 6) {
+                      setPincode((prev) => (prev ? prev : cleanPin));
+                    }
+                  }
+                  if (detectedCity) {
+                    setCity((prev) => (prev ? prev : detectedCity));
+                  }
+                }}
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Latitude
+                  </label>
+                  <input
+                    type="number"
+                    step="0.000001"
+                    min="-90"
+                    max="90"
+                    inputMode="decimal"
+                    value={latitude}
+                    onChange={(e) => setLatitude(e.target.value)}
+                    placeholder="e.g. 25.594095"
+                    className="w-full bg-white dark:bg-slate-900 text-xs font-mono font-semibold text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Longitude
+                  </label>
+                  <input
+                    type="number"
+                    step="0.000001"
+                    min="-180"
+                    max="180"
+                    inputMode="decimal"
+                    value={longitude}
+                    onChange={(e) => setLongitude(e.target.value)}
+                    placeholder="e.g. 85.137566"
+                    className="w-full bg-white dark:bg-slate-900 text-xs font-mono font-semibold text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
+                  />
+                </div>
               </div>
             </div>
 

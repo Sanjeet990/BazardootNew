@@ -50,7 +50,8 @@ import {
   Sun,
   Moon,
   Truck,
-  Columns3
+  Columns3,
+  Newspaper
 } from 'lucide-react';
 import { useAuth } from '../atoms/authAtom';
 import { useTheme } from '../atoms/themeAtom';
@@ -76,6 +77,7 @@ import ManageTicketsPage from './ManageTicketsPage';
 import ShippingModesPage from './ShippingModesPage';
 import ShippingModeFormPage from './ShippingModeFormPage';
 import FooterManagementPage from './FooterManagementPage';
+import PagesManagementPage from './PagesManagementPage';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 
@@ -170,6 +172,13 @@ const MENU_SCHEMA = [
         icon: Columns3,
         roles: ['super_admin', 'admin'],
         breadcrumb: ['Dashboard', 'Site Management', 'Footer Management'],
+      },
+      {
+        id: 'pages',
+        label: 'Pages',
+        icon: Newspaper,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Site Management', 'Pages'],
       },
     ],
   },
@@ -2395,6 +2404,12 @@ export default function DashboardPage({
           !selectedRoleContent &&
           !selectedHubId &&
           !selectedShippingModeId &&
+          activeMenuId === 'pages' && <PagesManagementPage />}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
           activeMenuId === 'shipping_modes' && (
             <ShippingModesPage
               onOpenForm={(id, mode = 'view') => {
@@ -2757,6 +2772,7 @@ export default function DashboardPage({
           activeMenuId !== 'return_policy' &&
           activeMenuId !== 'refund_policy' &&
           activeMenuId !== 'footer_management' &&
+          activeMenuId !== 'pages' &&
           activeMenuId !== 'shipping_modes' &&
           activeMenuId !== 'support_faqs' &&
           activeMenuId !== 'support_videos' &&

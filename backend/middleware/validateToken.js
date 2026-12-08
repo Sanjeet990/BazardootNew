@@ -130,7 +130,48 @@ function requireRoles(...allowedRoles) {
   };
 }
 
+/**
+ * Optional token validation.
+ * Attaches req.user when a valid token/cookie is present, but never blocks
+ * anonymous access. Used by public read-only routes that want to grant
+ * extra visibility (e.g. draft previews) to authenticated admins.
+ */
+async function optionalValidateToken(req, res, next) {
+  let token = null;
+
+  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
+    const candidate = req.headers.authorization.split(' ')[1];
+    if (candidate && candidate !== 'undefined' && candidate !== 'null' && candidate.trim().length > 0) {
+      token = candidate.trim();
+    }
+  }
+
+  if (!token && req.cookies && req.cookies.bd_access_token) {
+    const cookieCandidate = req.cookies.bd_access_token;
+    if (cookieCandidate && cookieCandidate !== 'undefined' && cookieCandidate !== 'null') {
+      token = cookieCandidate;
+    }
+  }
+
+  if (!token) return next();
+
+  try {
+    const decoded = jwt.verify(token, getAccessTokenSecret());
+    const user = await User.findById(decoded.userId).select('-password');
+    if (user && user.isActive) {
+      req.user = user;
+      req.tokenPayload = decoded;
+    }
+  } catch (error) {
+    // Invalid or expired token: continue as an anonymous visitor.
+  }
+
+  return next();
+}
+
 module.exports = {
   validateToken,
+  optionalValidateToken,
   requireRoles,
 };
+

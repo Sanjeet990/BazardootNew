@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
-import { X, Store, Building2, Phone, Hash, Copy, Clock, Check, FileCheck2 } from 'lucide-react';
+import { X, Store, Building2, Phone, Hash, Copy, Clock, Check, FileCheck2, MapPinned } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
+import LocationPickerMap from './LocationPickerMap';
 
 const INDIAN_MOBILE_REGEX = /^[6-9][0-9]{9}$/;
 const INDIAN_PINCODE_REGEX = /^[1-9][0-9]{5}$/;
@@ -46,6 +47,8 @@ export default function BusinessAddressModal({
   const [city, setCity] = useState('');
   const [stateName, setStateName] = useState('');
   const [district, setDistrict] = useState('');
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
   const [is24Hours, setIs24Hours] = useState(false);
   const [openTime, setOpenTime] = useState('');
   const [closeTime, setCloseTime] = useState('');
@@ -90,6 +93,8 @@ export default function BusinessAddressModal({
     setCity(current.city || '');
     setStateName(current.state || '');
     setDistrict(current.district || '');
+    setLatitude(current.latitude ?? '');
+    setLongitude(current.longitude ?? '');
     setIs24Hours(Boolean(current.storeTiming?.is24Hours));
     setOpenTime(current.storeTiming?.openTime || '');
     setCloseTime(current.storeTiming?.closeTime || '');
@@ -121,6 +126,8 @@ export default function BusinessAddressModal({
     setCity(otherAddress.city || '');
     setStateName(otherAddress.state || '');
     setDistrict(otherAddress.district || '');
+    setLatitude(otherAddress.latitude ?? '');
+    setLongitude(otherAddress.longitude ?? '');
     toast.info(
       isSellerMode
         ? 'Copied address from Franchise Office'
@@ -182,6 +189,33 @@ export default function BusinessAddressModal({
       return;
     }
 
+    const rawLat = String(latitude ?? '').trim();
+    const rawLng = String(longitude ?? '').trim();
+
+    if (rawLat === '' || rawLng === '') {
+      toast.warning(
+        isSellerMode
+          ? 'Pick the exact store location on the map to capture latitude & longitude'
+          : 'Pick the exact office location on the map to capture latitude & longitude'
+      );
+      return;
+    }
+
+    let finalLatitude = Number(rawLat);
+    let finalLongitude = Number(rawLng);
+
+    if (!Number.isFinite(finalLatitude) || finalLatitude < -90 || finalLatitude > 90) {
+      toast.warning('Latitude must be a number between -90 and 90');
+      return;
+    }
+    if (!Number.isFinite(finalLongitude) || finalLongitude < -180 || finalLongitude > 180) {
+      toast.warning('Longitude must be a number between -180 and 180');
+      return;
+    }
+
+    finalLatitude = Number(finalLatitude.toFixed(6));
+    finalLongitude = Number(finalLongitude.toFixed(6));
+
     if (isSellerMode && !is24Hours) {
       if (!openTime || !closeTime) {
         toast.warning('Please enter both store open and close times, or select 24 Hours Opened');
@@ -210,6 +244,8 @@ export default function BusinessAddressModal({
         city: city.trim(),
         district: district.trim(),
         state: stateName.trim(),
+        latitude: finalLatitude,
+        longitude: finalLongitude,
         ...(isSellerMode
           ? {
               fssaiLicenseNo: cleanFssai,
@@ -261,7 +297,7 @@ export default function BusinessAddressModal({
                 {isSellerMode ? 'Seller Store / Dispatch Address' : 'Franchise Office / Hub Address'}
               </h3>
               <p className="text-[11px] text-slate-400">
-                Full physical Indian address &amp; PIN code for{' '}
+                Full physical Indian address, PIN code &amp; exact coordinates for{' '}
                 <span className="font-semibold text-slate-700 dark:text-slate-200">{user.name}</span>
               </p>
             </div>
@@ -514,6 +550,83 @@ export default function BusinessAddressModal({
               </div>
             </div>
 
+            {/* Exact Latitude / Longitude with Map Picker */}
+            <div className="p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="flex items-center space-x-2">
+                <MapPinned
+                  className={`w-4 h-4 shrink-0 ${
+                    isSellerMode ? 'text-sky-500' : 'text-teal-500'
+                  }`}
+                />
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                    Exact {isSellerMode ? 'Store' : 'Office'} Location (Latitude &amp; Longitude) *
+                  </h4>
+                  <p className="text-[11px] text-slate-400">
+                    Pin the precise {isSellerMode ? 'store / dispatch' : 'office / hub'} point on the
+                    map for geofencing, routing &amp; deliveries.
+                  </p>
+                </div>
+              </div>
+
+              <LocationPickerMap
+                latitude={latitude}
+                longitude={longitude}
+                onChange={({ latitude: lat, longitude: lng }) => {
+                  setLatitude(lat === null ? '' : String(lat));
+                  setLongitude(lng === null ? '' : String(lng));
+                }}
+                onAddressResolved={({ pincode: detectedPin, city: detectedCity }) => {
+                  if (detectedPin) {
+                    const cleanPin = String(detectedPin).replace(/\D/g, '').slice(0, 6);
+                    if (cleanPin.length === 6) {
+                      setPincode((prev) => (prev ? prev : cleanPin));
+                    }
+                  }
+                  if (detectedCity) {
+                    setCity((prev) => (prev ? prev : detectedCity));
+                  }
+                }}
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Latitude *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.000001"
+                    min="-90"
+                    max="90"
+                    inputMode="decimal"
+                    value={latitude}
+                    onChange={(e) => setLatitude(e.target.value)}
+                    placeholder="e.g. 25.594095"
+                    className="w-full bg-white dark:bg-slate-900 text-xs font-mono font-semibold text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Longitude *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.000001"
+                    min="-180"
+                    max="180"
+                    inputMode="decimal"
+                    value={longitude}
+                    onChange={(e) => setLongitude(e.target.value)}
+                    placeholder="e.g. 85.137566"
+                    className="w-full bg-white dark:bg-slate-900 text-xs font-mono font-semibold text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
+                    required
+                  />
+                </div>
+              </div>
+            </div>
+
             {/* Seller Store Timing (Open/Close Time or 24 Hours Opened) */}
             {isSellerMode && (
               <div className="p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-3">
@@ -597,7 +710,7 @@ export default function BusinessAddressModal({
           {/* Footer */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800 shrink-0">
             <span className="text-[11px] text-slate-400">
-              PIN code is stored separately in the database for hub &amp; courier routing.
+              PIN code &amp; GPS coordinates are stored separately for hub &amp; courier routing.
             </span>
             <div className="flex items-center justify-end space-x-2 shrink-0">
               <button

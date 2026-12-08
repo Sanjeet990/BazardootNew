@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Plus,
   Edit,
@@ -48,11 +48,25 @@ export default function FooterManagementPage() {
   // Delete confirmation state
   const [deleteTarget, setDeleteTarget] = useState(null); // { kind: 'column'|'link', colId, linkId?, label }
 
+  // Custom pages created via Dashboard > Site Management > Pages
+  const [dynamicPages, setDynamicPages] = useState([]);
+
   const fetchFooter = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiClient.get('/api/site-settings');
-      setColumns(Array.isArray(res.data?.data?.footerColumns) ? res.data.data.footerColumns : []);
+      const [footerRes, pagesRes] = await Promise.all([
+        apiClient.get('/api/site-settings'),
+        apiClient
+          .get('/api/pages', { params: { limit: 100, status: 'published' } })
+          .catch(() => null),
+      ]);
+      setColumns(
+        Array.isArray(footerRes.data?.data?.footerColumns)
+          ? footerRes.data.data.footerColumns
+          : []
+      );
+      const pages = pagesRes?.data?.data;
+      setDynamicPages(Array.isArray(pages) ? pages : []);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to load footer configuration.');
     } finally {
@@ -185,6 +199,28 @@ export default function FooterManagementPage() {
     const ok = await persistColumns(nextCols, `${deleteTarget.label} deleted.`);
     if (ok) setDeleteTarget(null);
   };
+
+  // Only published custom pages can be linked from the storefront footer.
+  const dynamicPageOptions = useMemo(
+    () =>
+      dynamicPages
+        .filter((page) => page.status === 'published')
+        .map((page) => ({
+          value: `page/${page.slug}`,
+          label: page.title,
+        })),
+    [dynamicPages]
+  );
+
+  // Keep saved targets selectable even if the page was unpublished/renamed/deleted.
+  const knownTargetValues = new Set([
+    ...INTERNAL_PAGE_OPTIONS.map((opt) => opt.value),
+    ...dynamicPageOptions.map((opt) => opt.value),
+  ]);
+  const showLegacyTarget =
+    !knownTargetValues.has(linkTarget) && Boolean(linkTarget);
+  const legacyIsPageTarget =
+    showLegacyTarget && linkTarget.startsWith('page/');
 
   if (loading) {
     return (
@@ -339,12 +375,42 @@ export default function FooterManagementPage() {
                 onChange={(e) => setLinkTarget(e.target.value)}
                 className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
               >
-                {INTERNAL_PAGE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
+                {showLegacyTarget && (
+                  <option value={linkTarget}>
+                    {linkTarget}
+                    {legacyIsPageTarget ? ' (unpublished or deleted page)' : ' (custom target)'}
                   </option>
-                ))}
+                )}
+                <optgroup label="Built-in Pages">
+                  {INTERNAL_PAGE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
+                {dynamicPageOptions.length > 0 && (
+                  <optgroup label="Custom Pages">
+                    {dynamicPageOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
+              {dynamicPageOptions.length === 0 && (
+                <p className="mt-1.5 text-[11px] text-slate-400">
+                  No published custom pages yet. Publish a page under Site
+                  Management &rarr; Pages to link it here.
+                </p>
+              )}
+              {legacyIsPageTarget && (
+                <p className="mt-1.5 text-[11px] text-amber-600 dark:text-amber-400">
+                  The linked page is not published (or was deleted), so this link
+                  currently shows &quot;Page Not Found&quot; to visitors. Choose a
+                  published page or remove this link.
+                </p>
+              )}
             </div>
           ) : (
             <div className="space-y-3">

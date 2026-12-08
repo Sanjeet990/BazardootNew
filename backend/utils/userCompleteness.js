@@ -73,6 +73,16 @@ function evaluateUserCompleteness(user, rolesByName = new Map(), docTypesByCode 
       reasons.push('Seller store address & PIN not added');
     }
 
+    if (
+      hasStoreAddr &&
+      (storeAddr.latitude === null ||
+        storeAddr.latitude === undefined ||
+        storeAddr.longitude === null ||
+        storeAddr.longitude === undefined)
+    ) {
+      reasons.push('Seller store exact location (latitude & longitude) not set');
+    }
+
     if (!storeAddr.gstNumber || !String(storeAddr.gstNumber).trim()) {
       reasons.push('Seller GST number not provided');
     }
@@ -103,6 +113,16 @@ function evaluateUserCompleteness(user, rolesByName = new Map(), docTypesByCode 
     );
     if (!hasOfficeAddr) {
       reasons.push('Franchise office address & PIN not added');
+    }
+
+    if (
+      hasOfficeAddr &&
+      (officeAddr.latitude === null ||
+        officeAddr.latitude === undefined ||
+        officeAddr.longitude === null ||
+        officeAddr.longitude === undefined)
+    ) {
+      reasons.push('Franchise office exact location (latitude & longitude) not set');
     }
 
     if (!officeAddr.gstNumber || !String(officeAddr.gstNumber).trim()) {
