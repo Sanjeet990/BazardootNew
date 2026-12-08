@@ -103,8 +103,10 @@ export default function CategoriesPage({ onOpenForm }) {
           <table className="table-fixed w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                <th className="px-3 py-3 w-[52%] md:w-[28%]">Category Name</th>
-                <th className="hidden md:table-cell px-3 py-3">Cover</th>
+                <th className="px-3 py-3 w-[86%] md:w-[36%]">Category Name</th>
+                <th className="hidden md:table-cell px-3 py-3 w-[12%]">Cover</th>
+                <th className="hidden md:table-cell px-3 py-3 w-[20%]">Commission</th>
+                <th className="hidden md:table-cell px-3 py-3 w-[20%]">GST</th>
                 <th className="px-2 sm:px-3 py-3 w-[14%] md:w-[12%] text-right">
                   <span className="hidden sm:inline">Actions</span>
                   <span className="sm:hidden sr-only">Actions</span>
@@ -114,7 +116,7 @@ export default function CategoriesPage({ onOpenForm }) {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={3} className="px-3 py-12 text-center text-slate-400">
+                  <td colSpan={5} className="px-3 py-12 text-center text-slate-400">
                     <div className="inline-flex items-center space-x-2">
                       <RefreshCw className="w-4 h-4 animate-spin text-sky-500" />
                       <span>Loading categories...</span>
@@ -123,7 +125,7 @@ export default function CategoriesPage({ onOpenForm }) {
                 </tr>
               ) : categories.length === 0 ? (
                 <tr>
-                  <td colSpan={3} className="px-3 py-12 text-center text-slate-400">
+                  <td colSpan={5} className="px-3 py-12 text-center text-slate-400">
                     No categories found.
                   </td>
                 </tr>
@@ -150,11 +152,20 @@ export default function CategoriesPage({ onOpenForm }) {
                             {category.description}
                           </span>
                         )}
-                        {/* Mobile-only compact metadata badges */}
-                        <span className="md:hidden inline-flex items-center px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 text-[10px] font-semibold">
+                        {/* Mobile-only compact metadata badges (desktop has dedicated columns below) */}
+                        <span className="md:hidden inline-flex items-center self-start px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 text-[10px] font-semibold">
                           {Array.isArray(category.parents) && category.parents.length > 0
                             ? `${category.parents.length} parent${category.parents.length > 1 ? 's' : ''}`
                             : 'Root'}
+                        </span>
+                        {/* Commission & GST — mobile only; self-start keeps pills content-sized instead of stretching full cell width */}
+                        <span className="md:hidden inline-flex items-center self-start px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
+                          Commission ₹{Number(category.platformCommission || 0).toLocaleString('en-IN')}
+                        </span>
+                        <span className="md:hidden inline-flex items-center self-start px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 text-[10px] font-semibold">
+                          {category.gstSlab?.label
+                            ? `${category.gstSlab.label} (${category.gstSlab.rate}%)`
+                            : 'No GST'}
                         </span>
                       </div>
                     </td>
@@ -168,6 +179,30 @@ export default function CategoriesPage({ onOpenForm }) {
                         />
                       ) : (
                         <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+
+                    <td className="px-3 py-3 min-w-0 hidden md:table-cell">
+                      <span
+                        title={`Commission ₹${Number(category.platformCommission || 0).toLocaleString('en-IN')}`}
+                        className="inline-block max-w-full truncate px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-[11px] font-bold"
+                      >
+                        ₹{Number(category.platformCommission || 0).toLocaleString('en-IN')}
+                      </span>
+                    </td>
+
+                    <td className="px-3 py-3 min-w-0 hidden md:table-cell">
+                      {category.gstSlab?.label ? (
+                        <span
+                          title={`${category.gstSlab.label} (${category.gstSlab.rate}%)`}
+                          className="inline-block max-w-full truncate px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 text-[11px] font-bold"
+                        >
+                          {category.gstSlab.label} ({category.gstSlab.rate}%)
+                        </span>
+                      ) : (
+                        <span className="inline-block px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">
+                          No GST
+                        </span>
                       )}
                     </td>
 

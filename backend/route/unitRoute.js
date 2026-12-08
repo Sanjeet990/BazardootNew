@@ -3,13 +3,14 @@ const router = express.Router();
 const unitController = require('../controller/unitController');
 const { protect, restrictTo } = require('../middleware/authMiddleware');
 
-router.use(protect);
-router.use(restrictTo('super_admin', 'admin'));
+const UNIT_READ_ROLES = ['super_admin', 'admin', 'spm', 'dpm', 'customer_support_manager', 'seller'];
 
-router.get('/', unitController.getUnits);
-router.get('/:id', unitController.getUnitById);
-router.post('/', unitController.createUnit);
-router.put('/:id', unitController.updateUnit);
-router.delete('/:id', unitController.deleteUnit);
+router.use(protect);
+
+router.get('/', restrictTo(...UNIT_READ_ROLES), unitController.getUnits);
+router.get('/:id', restrictTo(...UNIT_READ_ROLES), unitController.getUnitById);
+router.post('/', restrictTo('super_admin', 'admin'), unitController.createUnit);
+router.put('/:id', restrictTo('super_admin', 'admin'), unitController.updateUnit);
+router.delete('/:id', restrictTo('super_admin', 'admin'), unitController.deleteUnit);
 
 module.exports = router;

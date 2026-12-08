@@ -36,6 +36,8 @@ import { useTheme } from './atoms/themeAtom';
 import { useAuth } from './atoms/authAtom';
 import { useMobileSidebar } from './atoms/dashboardUiAtom';
 import { useNotificationSync } from './atoms/notificationAtom';
+import { useDeliveryLocation } from './atoms/locationAtom';
+import DeliveryLocationModal, { resolveCoordinatesToLocation } from './components/DeliveryLocationModal';
 import ThemeToggleFAB from './components/ThemeToggleFAB';
 import GoogleTranslateProvider from './components/GoogleTranslateProvider';
 import RoleSwitcherDropdown from './components/RoleSwitcherDropdown';
@@ -49,6 +51,9 @@ import CustomPage from './pages/CustomPage';
 import UserDetailsPage from './pages/UserDetailsPage';
 import NotificationsPage from './pages/NotificationsPage';
 import BannedScreen from './components/BannedScreen';
+import StorefrontCatalog from './components/StorefrontCatalog';
+import StorefrontProductPage from './pages/StorefrontProductPage';
+import StorefrontSellerPage from './pages/StorefrontSellerPage';
 import { setPageMeta } from './utils/seo';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -112,7 +117,24 @@ function parseHash(hash) {
       unitId: parts[1] || 'new',
     };
   }
+  // #categories/<id> is the admin dashboard category detail/form page.
+  // Bare #categories is the retail storefront catalog (tab: 'categories'),
+  // so the two must not share a tab name — otherwise storefront links
+  // (e.g. the product-page breadcrumb) render the admin dashboard.
   if (clean.startsWith('categories/')) {
+    return {
+      tab: 'category-detail',
+      menuId: null,
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: null,
+      unitId: null,
+      categoryId: parts[1] || 'new',
+    };
+  }
+  // #catalog/<categoryId> is the storefront catalog pre-filtered to a category.
+  if (clean.startsWith('catalog/')) {
     return {
       tab: 'categories',
       menuId: null,
@@ -121,7 +143,70 @@ function parseHash(hash) {
       hubId: null,
       shippingModeId: null,
       unitId: null,
-      categoryId: parts[1] || 'new',
+      categoryId: parts[1] || null,
+    };
+  }
+  if (clean.startsWith('seller/')) {
+    return {
+      tab: 'seller-store',
+      menuId: null,
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: null,
+      sellerStoreId: parts[1] || '',
+    };
+  }
+  if (clean.startsWith('product/')) {
+    return {
+      tab: 'product-detail',
+      menuId: null,
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: null,
+      productSlugOrId: decodeURIComponent(parts.slice(1).join('/') || ''),
+    };
+  }
+  if (clean.startsWith('products/')) {
+    return {
+      tab: 'products',
+      menuId: null,
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: null,
+      unitId: null,
+      categoryId: null,
+      productId: parts[1] || 'new',
+    };
+  }
+  if (clean.startsWith('commission/')) {
+    return {
+      tab: 'commission',
+      menuId: null,
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: null,
+      unitId: null,
+      categoryId: null,
+      commissionId: parts[1] || 'new',
+      gstId: null,
+    };
+  }
+  if (clean.startsWith('gst/')) {
+    return {
+      tab: 'gst',
+      menuId: null,
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: null,
+      unitId: null,
+      categoryId: null,
+      commissionId: null,
+      gstId: parts[1] || 'new',
     };
   }
   if (clean.startsWith('offer/')) {
@@ -195,6 +280,9 @@ function AppContent() {
   const [footerColumns, setFooterColumns] = useState([]);
   const { user, activeRole, switchRole, isBanned, bannedMessage, clearBanned, logout } = useAuth();
   const { theme, setTheme, toggleTheme } = useTheme();
+  const { location: deliveryLocation, setLocation: setDeliveryLocation } = useDeliveryLocation();
+  const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [locationAttempted, setLocationAttempted] = useState(false);
   const { toggleMobileSidebar } = useMobileSidebar();
   useNotificationSync(user?._id || user?.id);
 
@@ -248,7 +336,7 @@ function AppContent() {
 
     // Dashboard detail sub-pages (users, hubs, roles, shipping modes) also get
     // their own deep links so they can be shared/bookmarked and survive reload.
-    const detailPrefixes = ['user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/', 'units/', 'categories/', 'offer/', 'coupon/'];
+    const detailPrefixes = ['user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/', 'units/', 'categories/', 'catalog/', 'products/', 'product/', 'seller/', 'commission/', 'gst/', 'offer/', 'coupon/'];
     if (typeof tab === 'string' && detailPrefixes.some((prefix) => tab.startsWith(prefix))) {
       const nextInfo = parseHash(`#${tab}`);
       setRouteInfo(nextInfo);
@@ -275,7 +363,7 @@ function AppContent() {
   };
 
   // Header role switcher handler
-  const isDashboardRouteView = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'categories', 'offer', 'coupon'].includes(activeTab);
+  const isDashboardRouteView = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'commission', 'gst', 'offer', 'coupon'].includes(activeTab);
   // On retail storefront pages the effective portal is "customer", even if the
   // user has a management role selected in state (so the switcher reflects the
   // page they're actually on and can jump to the management portal in one click).
@@ -337,7 +425,7 @@ function AppContent() {
       }
     }
 
-    const isDashboardRoute = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'categories', 'offer', 'coupon'].includes(activeTab);
+    const isDashboardRoute = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'commission', 'gst', 'offer', 'coupon'].includes(activeTab);
 
     // If not logged in and attempting to access dashboard or governance pages, redirect to login
     if (!user && isDashboardRoute) {
@@ -360,7 +448,7 @@ function AppContent() {
 
   // Update Page Title and Meta Tags based on active view
   useEffect(() => {
-    if (['profile', 'login', 'page', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'units', 'categories'].includes(activeTab)) return;
+    if (['profile', 'login', 'page', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'units', 'category-detail', 'commission', 'gst'].includes(activeTab)) return;
 
     const titles = {
       home: 'Home',
@@ -418,6 +506,37 @@ function AppContent() {
 
   const hasManagementRole = user?.roles?.some((r) => r !== 'customer');
   const isManagementActive = hasManagementRole && activeRole !== 'customer';
+  const isStorefrontView = !isDashboardRouteView && activeTab !== 'login' && activeTab !== 'banned' && !isBanned;
+
+  // First-time retail storefront location auto-detection
+  useEffect(() => {
+    if (!isStorefrontView || deliveryLocation || locationAttempted) return;
+    setLocationAttempted(true);
+
+    if (!navigator.geolocation) {
+      setLocationModalOpen(true);
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const resolved = await resolveCoordinatesToLocation(
+            pos.coords.latitude,
+            pos.coords.longitude
+          );
+          setDeliveryLocation(resolved);
+        } catch {
+          setLocationModalOpen(true);
+        }
+      },
+      () => {
+        // Permission denied or unavailable -> show non-dismissible modal
+        setLocationModalOpen(true);
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+    );
+  }, [isStorefrontView, deliveryLocation, locationAttempted, setDeliveryLocation]);
 
   const navItems = [
     { id: 'home', label: 'Home', icon: Home },
@@ -444,6 +563,29 @@ function AppContent() {
             >
               <img src="/bazardootlogo.svg" alt="Bazardoot" className="h-9 w-auto object-contain" />
             </div>
+
+            {/* Amazon-Style Delivery Location Selector (Storefront only) */}
+            {!isDashboardRouteView && (
+              <button
+                type="button"
+                onClick={() => setLocationModalOpen(true)}
+                className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 text-left transition-colors shrink-0 max-w-[180px]"
+              >
+                <MapPin className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+                <div className="min-w-0 leading-tight">
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    {user ? `Deliver to ${user.name.split(' ')[0]}` : 'Deliver to'}
+                  </p>
+                  <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                    {deliveryLocation
+                      ? [deliveryLocation.label || deliveryLocation.city, deliveryLocation.pincode]
+                          .filter(Boolean)
+                          .join(' ')
+                      : 'Select location'}
+                  </p>
+                </div>
+              </button>
+            )}
 
             {/* Desktop Navigation Links */}
             <nav className="flex items-center space-x-1 lg:space-x-2 text-sm font-medium">
@@ -656,18 +798,31 @@ function AppContent() {
                 />
               </div>
             </div>
-            <div className="px-3 py-1.5 bg-sky-50/90 dark:bg-slate-800/80 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-700 dark:text-slate-300">
+            <button
+              type="button"
+              onClick={() => setLocationModalOpen(true)}
+              className="w-full px-3 py-1.5 bg-sky-50/90 dark:bg-slate-800/80 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-700 dark:text-slate-300 text-left"
+            >
               <div className="flex items-center space-x-1.5 min-w-0">
                 <MapPin className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
                 <span className="truncate font-medium">
-                  {user ? `Deliver to ${user.name.split(' ')[0]} • Select location` : 'Delivering across India • Select location'}
+                  {deliveryLocation
+                    ? `Deliver to ${user ? `${user.name.split(' ')[0]} • ` : ''}${[
+                        deliveryLocation.label || deliveryLocation.city,
+                        deliveryLocation.pincode,
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}`
+                    : user
+                    ? `Deliver to ${user.name.split(' ')[0]} • Select location`
+                    : 'Delivering across India • Select location'}
                 </span>
                 <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
               </div>
               <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
-                Express
+                Change
               </span>
-            </div>
+            </button>
           </>
         )}
       </header>
@@ -698,7 +853,7 @@ function AppContent() {
               toast.info('You have been signed out.');
             }}
           />
-        ) : ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'categories', 'offer', 'coupon'].includes(activeTab) ? (
+        ) : ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'products', 'commission', 'gst', 'offer', 'coupon'].includes(activeTab) ? (
           <DashboardPage
             onNavigate={navigateTo}
             viewingMenuId={activeTab === 'dashboard' ? routeInfo.menuId || null : null}
@@ -706,7 +861,10 @@ function AppContent() {
             viewingHubId={activeTab === 'regional-hub' ? routeInfo.hubId : null}
             viewingShippingModeId={activeTab === 'shipping-mode' ? routeInfo.shippingModeId : null}
             viewingUnitId={activeTab === 'units' ? routeInfo.unitId : null}
-            viewingCategoryId={activeTab === 'categories' ? routeInfo.categoryId : null}
+            viewingCategoryId={activeTab === 'category-detail' ? routeInfo.categoryId : null}
+            viewingProductId={activeTab === 'products' ? routeInfo.productId : null}
+            viewingCommissionId={activeTab === 'commission' ? routeInfo.commissionId : null}
+            viewingGstId={activeTab === 'gst' ? routeInfo.gstId : null}
             viewingOfferId={activeTab === 'offer' ? routeInfo.offerId : null}
             viewingCouponId={activeTab === 'coupon' ? routeInfo.couponId : null}
             viewingRoleContent={
@@ -738,6 +896,28 @@ function AppContent() {
             }
             onBackToHome={() => navigateTo('home')}
           />
+        ) : activeTab === 'seller-store' ? (
+          <StorefrontSellerPage
+            sellerId={routeInfo.sellerStoreId}
+            onBack={() => navigateTo('categories')}
+            onSelectProduct={(p) => navigateTo(`product/${p.slug || p._id}`)}
+          />
+        ) : activeTab === 'product-detail' ? (
+          <StorefrontProductPage
+            productId={routeInfo.productSlugOrId}
+            onBack={() => navigateTo('categories')}
+            onSelectCategory={(categoryId) => navigateTo(categoryId ? `catalog/${categoryId}` : 'categories')}
+            onSelectSeller={(sid) => sid && navigateTo(`seller/${sid}`)}
+            onSelectProduct={(p) => navigateTo(`product/${p.slug || p._id}`)}
+          />
+        ) : activeTab === 'categories' ? (
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 md:py-6">
+            <StorefrontCatalog
+              key={routeInfo.categoryId || 'all'}
+              initialCategoryId={routeInfo.categoryId || ''}
+              onSelectProduct={(p) => navigateTo(`product/${p.slug || p._id}`)}
+            />
+          </div>
         ) : activeTab === 'profile' || activeTab === 'login' ? (
           <LoginPage
             onBackToHome={() => navigateTo('home')}
@@ -850,67 +1030,12 @@ function AppContent() {
               </div>
             </section>
 
-            {/* 3. Native Storefront Highlights Grid (2-col dense on mobile, 4-col on desktop) */}
-            <section className="bg-white dark:bg-slate-900 md:rounded-2xl md:border md:border-slate-200 md:dark:border-slate-800 px-3 py-3.5 md:p-5">
-              <div className="flex items-center justify-between mb-2.5 md:mb-4">
-                <div>
-                  <h3 className="text-[15px] md:text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-                    Featured Collections
-                  </h3>
-                  <p className="text-[11px] md:text-xs text-slate-500 dark:text-slate-400">
-                    Curated picks from local hubs
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => navigateTo('categories')}
-                  className="text-[12px] font-semibold text-sky-600 dark:text-sky-400 inline-flex items-center native-tap"
-                >
-                  <span>See all</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 md:gap-4">
-                {[
-                  { title: 'Daily Essentials & Groceries', tag: 'Up to 35% Off', price: '₹49', rating: '4.8', bg: 'from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30', icon: ShoppingBag, iconColor: 'text-emerald-600 dark:text-emerald-400' },
-                  { title: 'Smartphones & Accessories', tag: 'Top Rated', price: '₹799', rating: '4.7', bg: 'from-sky-50 to-indigo-50 dark:from-sky-950/40 dark:to-indigo-950/30', icon: Smartphone, iconColor: 'text-sky-600 dark:text-sky-400' },
-                  { title: 'Home, Kitchen & Appliances', tag: 'Best Seller', price: '₹299', rating: '4.6', bg: 'from-amber-50 to-orange-50 dark:from-amber-950/40 dark:to-orange-950/30', icon: Home, iconColor: 'text-amber-600 dark:text-amber-400' },
-                  { title: 'Fashion & Lifestyle Picks', tag: 'New Arrivals', price: '₹399', rating: '4.9', bg: 'from-violet-50 to-fuchsia-50 dark:from-violet-950/40 dark:to-fuchsia-950/30', icon: Sparkles, iconColor: 'text-violet-600 dark:text-violet-400' },
-                ].map((item, idx) => {
-                  const ItemIcon = item.icon;
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => navigateTo('categories')}
-                      className="text-left rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-2 md:p-3 flex flex-col justify-between native-tap hover:border-sky-300 dark:hover:border-sky-800 transition-colors"
-                    >
-                      <div className={`w-full h-24 md:h-28 rounded-lg bg-gradient-to-br ${item.bg} flex items-center justify-center relative mb-2`}>
-                        <ItemIcon className={`w-8 h-8 md:w-10 md:h-10 ${item.iconColor}`} />
-                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-600 text-white">
-                          {item.tag}
-                        </span>
-                      </div>
-                      <div>
-                        <h4 className="text-[13px] md:text-sm font-semibold text-slate-900 dark:text-white leading-snug line-clamp-2">
-                          {item.title}
-                        </h4>
-                        <div className="mt-1.5 flex items-center justify-between">
-                          <span className="text-[14px] md:text-base font-extrabold text-slate-900 dark:text-white">
-                            From {item.price}
-                          </span>
-                          <span className="inline-flex items-center space-x-0.5 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
-                            <span>{item.rating}</span>
-                            <Star className="w-2.5 h-2.5 fill-current" />
-                          </span>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
+            {/* 3. Live Storefront Products Grid */}
+            <StorefrontCatalog
+              compact
+              onSeeAll={() => navigateTo('categories')}
+              onSelectProduct={(p) => navigateTo(`product/${p.slug || p._id}`)}
+            />
 
             {/* 4. System & Architecture Status Grid (Compact 2x2 on mobile, 4-col on desktop) */}
             <section className="px-3 md:px-0">
@@ -1166,6 +1291,19 @@ function AppContent() {
       {/* 6. FLOATING ACTION BUTTON (FAB) FOR DARK/LIGHT THEME     */}
       {/* ======================================================== */}
       <ThemeToggleFAB />
+
+      {/* Delivery Location Modal (Non-dismissible if no location is set on storefront) */}
+      <DeliveryLocationModal
+        isOpen={isStorefrontView && locationModalOpen}
+        mandatory={!deliveryLocation}
+        user={user}
+        currentLocation={deliveryLocation}
+        onSelectLocation={(loc) => {
+          setDeliveryLocation(loc);
+          setLocationModalOpen(false);
+        }}
+        onClose={() => setLocationModalOpen(false)}
+      />
 
       {/* Global Toast Container matching active theme */}
       <ToastContainer

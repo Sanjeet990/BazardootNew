@@ -26,11 +26,14 @@ import {
   Citrus,
   Salad,
   Soup,
+  IndianRupee,
+  Receipt,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 import ConfirmDeleteModal from '../components/ConfirmDeleteModal';
 import MediaImagePicker from '../components/MediaImagePicker';
+import { setPageMeta } from '../utils/seo';
 
 const ICON_OPTIONS = [
   { key: 'Package', Icon: Package },
@@ -59,6 +62,14 @@ export default function CategoryFormPage({ categoryId, initialCategory = 'view',
   const isEdit = Boolean(categoryId && categoryId !== 'new');
   const [isEditing, setIsEditing] = useState(!isEdit || initialCategory === 'edit');
 
+  useEffect(() => {
+    setPageMeta({
+      title: `Bazardoot - ${!isEdit ? 'Add Category' : isEditing ? 'Edit Category' : 'Category Details'}`,
+      description: 'Manage catalog categories, platform commission and GST on Bazardoot.',
+      keywords: 'bazardoot, category, platform commission, GST, catalog',
+    });
+  }, [isEdit, isEditing]);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -69,6 +80,10 @@ export default function CategoryFormPage({ categoryId, initialCategory = 'view',
   const [parents, setParents] = useState([]);
   const [coverImage, setCoverImage] = useState('');
   const [icon, setIcon] = useState('Package');
+  const [platformCommission, setPlatformCommission] = useState('0');
+  const [gstSlab, setGstSlab] = useState('');
+  const [gstSlabLabel, setGstSlabLabel] = useState('');
+  const [gstOptions, setGstOptions] = useState([]);
   const [isActive, setIsActive] = useState(true);
 
   const [categoryOptions, setCategoryOptions] = useState([]);
@@ -93,6 +108,9 @@ export default function CategoryFormPage({ categoryId, initialCategory = 'view',
             setParents((Array.isArray(category.parents) ? category.parents : []).map((p) => String(p)));
             setCoverImage(category.coverImage || '');
             setIcon(category.icon || 'Package');
+            setPlatformCommission(String(category.platformCommission ?? 0));
+            setGstSlab(category.gstSlab?._id ? String(category.gstSlab._id) : category.gstSlab ? String(category.gstSlab) : '');
+            setGstSlabLabel(category.gstSlab?.label || '');
             setIsActive(Boolean(category.isActive));
           }
         } else {
@@ -101,6 +119,9 @@ export default function CategoryFormPage({ categoryId, initialCategory = 'view',
           setParents([]);
           setCoverImage('');
           setIcon('Package');
+          setPlatformCommission('0');
+          setGstSlab('');
+          setGstSlabLabel('');
           setIsActive(true);
         }
       } catch (err) {
@@ -116,6 +137,26 @@ export default function CategoryFormPage({ categoryId, initialCategory = 'view',
       active = false;
     };
   }, [isEdit, categoryId]);
+
+  // Load configured GST slabs for the category GST selector
+  useEffect(() => {
+    let active = true;
+    async function loadGstOptions() {
+      try {
+        const res = await apiClient.get('/api/gst/select');
+        if (!active) return;
+        setGstOptions(res.data?.data || []);
+      } catch (err) {
+        if (active) {
+          toast.error(err.response?.data?.message || 'Failed to load GST slabs.');
+        }
+      }
+    }
+    loadGstOptions();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Load full category list for the parent tree checkbox view
   useEffect(() => {
@@ -235,12 +276,20 @@ export default function CategoryFormPage({ categoryId, initialCategory = 'view',
 
     setSaving(true);
     try {
+      const numericCommission = Number(platformCommission);
+      if (!Number.isFinite(numericCommission) || numericCommission < 0) {
+        toast.warning('Please enter a valid non-negative platform commission.');
+        return;
+      }
+
       const payload = {
         name: name.trim(),
         description: description.trim(),
         parents,
         coverImage,
         icon,
+        platformCommission: numericCommission,
+        gstSlab: gstSlab || null,
         isActive,
       };
 
@@ -372,6 +421,19 @@ export default function CategoryFormPage({ categoryId, initialCategory = 'view',
               <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">{icon}</p>
             </div>
             <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800">
+              <p className="text-[11px] font-semibold text-slate-400 uppercase">Platform Commission</p>
+              <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
+                ₹{Number(platformCommission || 0).toLocaleString('en-IN')}
+              </p>
+              <p className="mt-0.5 text-[10px] text-slate-400">Fixed amount per category</p>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800">
+              <p className="text-[11px] font-semibold text-slate-400 uppercase">GST</p>
+              <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
+                {(gstOptions.find((o) => String(o._id) === gstSlab)?.label || gstSlabLabel) || '—'}
+              </p>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800">
               <p className="text-[11px] font-semibold text-slate-400 uppercase">Status</p>
               <p className="mt-1 text-sm font-bold text-slate-800 dark:text-slate-200">
                 {isActive ? 'Active' : 'Inactive'}
@@ -479,6 +541,67 @@ export default function CategoryFormPage({ categoryId, initialCategory = 'view',
                   <span className="text-[10px] font-semibold truncate w-full">{key}</span>
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* Platform Commission & GST */}
+          <div className="space-y-3">
+            <div>
+              <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                Monetisation & Tax
+              </h4>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Fixed platform commission per product in this category, plus its default GST slab.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Fixed Platform Commission */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Fixed Platform Commission (₹)
+                </label>
+                <div className="relative">
+                  <IndianRupee className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={platformCommission}
+                    onChange={(e) => setPlatformCommission(e.target.value)}
+                    placeholder="e.g. 20"
+                    className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+              </div>
+
+              {/* GST Slab */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  GST
+                </label>
+                <div className="relative">
+                  <Receipt className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={gstSlab}
+                    onChange={(e) => setGstSlab(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
+                  >
+                    <option value="">No GST / Not configured</option>
+                    {/* Preserve a currently assigned slab even if it is inactive. */}
+                    {gstSlab && !gstOptions.some((o) => String(o._id) === gstSlab) && (
+                      <option value={gstSlab}>{gstSlabLabel || 'Currently assigned GST slab'}</option>
+                    )}
+                    {gstOptions.map((o) => (
+                      <option key={o._id} value={o._id}>
+                        {o.label} — {o.rate}%
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <p className="mt-1 text-[10px] text-slate-400">
+                  Choose a GST slab from GST configuration.
+                </p>
+              </div>
             </div>
           </div>
 

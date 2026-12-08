@@ -5,15 +5,15 @@ const { protect, restrictTo } = require('../middleware/authMiddleware');
 
 // Offers are visible/creatable by admins plus the field roles that own a scope.
 const OFFER_MANAGER_ROLES = ['super_admin', 'admin', 'spm', 'dpm', 'seller'];
+const OFFER_PRODUCT_READ_ROLES = [...OFFER_MANAGER_ROLES, 'customer_support_manager'];
 
 router.use(protect);
-router.use(restrictTo(...OFFER_MANAGER_ROLES));
 
-router.get('/', offerController.getOffers);
-router.get('/seller/:sellerId', offerController.getSellerOffers);
-router.get('/:id', offerController.getOfferById);
-router.post('/', offerController.createOffer);
-router.put('/:id', offerController.updateOffer);
-router.delete('/:id', offerController.deleteOffer);
+router.get('/seller/:sellerId', restrictTo(...OFFER_PRODUCT_READ_ROLES), offerController.getSellerOffers);
+router.get('/', restrictTo(...OFFER_MANAGER_ROLES), offerController.getOffers);
+router.get('/:id', restrictTo(...OFFER_MANAGER_ROLES), offerController.getOfferById);
+router.post('/', restrictTo(...OFFER_MANAGER_ROLES), offerController.createOffer);
+router.put('/:id', restrictTo(...OFFER_MANAGER_ROLES), offerController.updateOffer);
+router.delete('/:id', restrictTo(...OFFER_MANAGER_ROLES), offerController.deleteOffer);
 
 module.exports = router;

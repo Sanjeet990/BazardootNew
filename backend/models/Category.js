@@ -29,6 +29,18 @@ const CategorySchema = new mongoose.Schema(
       default: 'Package',
       trim: true,
     },
+    // Fixed platform commission (in INR) applied to this category.
+    platformCommission: {
+      type: Number,
+      min: [0, 'Platform commission cannot be negative'],
+      default: 0,
+    },
+    // Default GST slab for products in this category.
+    gstSlab: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'GstSlab',
+      default: null,
+    },
     isActive: {
       type: Boolean,
       default: true,

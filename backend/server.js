@@ -57,10 +57,14 @@ const hubRoute = require('./route/hubRoute');
 const shippingModeRoute = require('./route/shippingModeRoute');
 const unitRoute = require('./route/unitRoute');
 const categoryRoute = require('./route/categoryRoute');
+const commissionRoute = require('./route/commissionRoute');
+const gstRoute = require('./route/gstRoute');
 const offerRoute = require('./route/offerRoute');
 const couponRoute = require('./route/couponRoute');
 const mediaRoute = require('./route/mediaRoute');
 const aiConfigRoute = require('./route/aiConfigRoute');
+const productRoute = require('./route/productRoute');
+const reviewRoute = require('./route/reviewRoute');
 
 app.use('/api/health', healthRoute);
 app.use('/api/auth', authRoute);
@@ -76,10 +80,14 @@ app.use('/api/hubs', hubRoute);
 app.use('/api/shipping-modes', shippingModeRoute);
 app.use('/api/units', unitRoute);
 app.use('/api/categories', categoryRoute);
+app.use('/api/commissions', commissionRoute);
+app.use('/api/gst', gstRoute);
 app.use('/api/offers', offerRoute);
 app.use('/api/coupons', couponRoute);
 app.use('/api/media', mediaRoute);
 app.use('/api/ai-config', aiConfigRoute);
+app.use('/api/products', productRoute);
+app.use('/api/reviews', reviewRoute);
 
 // Root API route
 app.get('/api', (req, res) => {

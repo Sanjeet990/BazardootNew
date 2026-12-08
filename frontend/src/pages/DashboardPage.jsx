@@ -7,7 +7,8 @@ import {
   ShoppingBag, 
   TrendingUp, 
   DollarSign, 
-  Package, 
+  Package,
+  MessageSquare,
   ArrowLeftRight, 
   ChevronDown, 
   ChevronLeft, 
@@ -56,7 +57,9 @@ import {
   Bot,
   Box,
   Shapes,
-  Tag
+  Tag,
+  Receipt,
+  Wallet
 } from 'lucide-react';
 import { useAuth } from '../atoms/authAtom';
 import { useTheme } from '../atoms/themeAtom';
@@ -85,6 +88,13 @@ import UnitsPage from './UnitsPage';
 import UnitsFormPage from './UnitsFormPage';
 import CategoriesPage from './CategoriesPage';
 import CategoryFormPage from './CategoryFormPage';
+import ProductsPage from './ProductsPage';
+import ProductFormPage from './ProductFormPage';
+import ProductReviewsPage from './ProductReviewsPage';
+import CommissionsPage from './CommissionsPage';
+import CommissionFormPage from './CommissionFormPage';
+import GstPage from './GstPage';
+import GstFormPage from './GstFormPage';
 import OffersPage from './OffersPage';
 import OfferFormPage from './OfferFormPage';
 import CouponsPage from './CouponsPage';
@@ -214,8 +224,22 @@ const MENU_SCHEMA = [
   {
     category: 'Catalog',
     id: 'catalog',
-    roles: ['super_admin', 'admin'],
+    roles: ['super_admin', 'admin', 'spm', 'dpm', 'customer_support_manager', 'seller'],
     items: [
+      {
+        id: 'products',
+        label: 'Products',
+        icon: Package,
+        roles: ['super_admin', 'admin', 'spm', 'dpm', 'customer_support_manager', 'seller'],
+        breadcrumb: ['Dashboard', 'Catalog', 'Products'],
+      },
+      {
+        id: 'product_reviews',
+        label: 'Comments & Reviews',
+        icon: MessageSquare,
+        roles: ['super_admin', 'admin', 'customer_support_manager'],
+        breadcrumb: ['Dashboard', 'Catalog', 'Comments & Reviews'],
+      },
       {
         id: 'units',
         label: 'Units',
@@ -249,6 +273,29 @@ const MENU_SCHEMA = [
         icon: Ticket,
         roles: ['super_admin', 'admin', 'sales_manager', 'customer_support_manager', 'seller'],
         breadcrumb: ['Dashboard', 'Promotions', 'Coupons'],
+      },
+    ],
+  },
+  {
+    // Finance & Tax: platform commission + GST configuration.
+    // Strictly restricted to Super Admin & Admin.
+    category: 'Finance & Tax',
+    id: 'finance',
+    roles: ['super_admin', 'admin'],
+    items: [
+      {
+        id: 'commissions',
+        label: 'Commission Configuration',
+        icon: Wallet,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Finance & Tax', 'Commission Configuration'],
+      },
+      {
+        id: 'gst',
+        label: 'GST Configuration',
+        icon: Receipt,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Finance & Tax', 'GST Configuration'],
       },
     ],
   },
@@ -377,6 +424,9 @@ export default function DashboardPage({
   viewingShippingModeId = null,
   viewingUnitId = null,
   viewingCategoryId = null,
+  viewingProductId = null,
+  viewingCommissionId = null,
+  viewingGstId = null,
   viewingOfferId = null,
   viewingCouponId = null,
 }) {
@@ -398,6 +448,15 @@ export default function DashboardPage({
   // Selected Category ID ('new' or ObjectId) when viewing/adding/editing on a separate page
   const [selectedCategoryId, setSelectedCategoryId] = useState(viewingCategoryId);
   const [categoryInitialMode, setCategoryInitialMode] = useState('view');
+  // Selected Product ID ('new' or ObjectId) when viewing/adding/editing on a separate page
+  const [selectedProductId, setSelectedProductId] = useState(viewingProductId);
+  const [productInitialMode, setProductInitialMode] = useState('view');
+  // Selected Commission ID ('new' or ObjectId) when viewing/adding/editing on a separate page
+  const [selectedCommissionId, setSelectedCommissionId] = useState(viewingCommissionId);
+  const [commissionInitialMode, setCommissionInitialMode] = useState('view');
+  // Selected GST slab ID ('new' or ObjectId) when viewing/adding/editing on a separate page
+  const [selectedGstId, setSelectedGstId] = useState(viewingGstId);
+  const [gstInitialMode, setGstInitialMode] = useState('view');
   // Selected Offer ID ('new' or ObjectId) when viewing/adding/editing on a separate page
   const [selectedOfferId, setSelectedOfferId] = useState(viewingOfferId);
   const [offerInitialMode, setOfferInitialMode] = useState('view');
@@ -465,9 +524,51 @@ export default function DashboardPage({
       setSelectedRoleContent(null);
       setSelectedShippingModeId(null);
       setSelectedUnitId(null);
+      setSelectedProductId(null);
       setActiveMenuId('categories');
     }
   }, [viewingCategoryId]);
+
+  useEffect(() => {
+    setSelectedProductId(viewingProductId);
+    if (viewingProductId) {
+      setSelectedUserId(null);
+      setSelectedHubId(null);
+      setSelectedRoleContent(null);
+      setSelectedShippingModeId(null);
+      setSelectedUnitId(null);
+      setSelectedCategoryId(null);
+      setActiveMenuId('products');
+    }
+  }, [viewingProductId]);
+
+  useEffect(() => {
+    setSelectedCommissionId(viewingCommissionId);
+    if (viewingCommissionId) {
+      setSelectedUserId(null);
+      setSelectedHubId(null);
+      setSelectedRoleContent(null);
+      setSelectedShippingModeId(null);
+      setSelectedUnitId(null);
+      setSelectedCategoryId(null);
+      setSelectedGstId(null);
+      setActiveMenuId('commissions');
+    }
+  }, [viewingCommissionId]);
+
+  useEffect(() => {
+    setSelectedGstId(viewingGstId);
+    if (viewingGstId) {
+      setSelectedUserId(null);
+      setSelectedHubId(null);
+      setSelectedRoleContent(null);
+      setSelectedShippingModeId(null);
+      setSelectedUnitId(null);
+      setSelectedCategoryId(null);
+      setSelectedCommissionId(null);
+      setActiveMenuId('gst');
+    }
+  }, [viewingGstId]);
 
   useEffect(() => {
     setSelectedOfferId(viewingOfferId);
@@ -518,6 +619,9 @@ export default function DashboardPage({
     if (viewingShippingModeId) return 'shipping_modes';
     if (viewingUnitId) return 'units';
     if (viewingCategoryId) return 'categories';
+    if (viewingProductId) return 'products';
+    if (viewingCommissionId) return 'commissions';
+    if (viewingGstId) return 'gst';
     if (viewingOfferId) return 'offers';
     if (viewingCouponId) return 'coupons';
     if (dashboardTarget?.menuId && canAccessMenu(dashboardTarget.menuId, activeRole)) {
@@ -563,7 +667,7 @@ export default function DashboardPage({
   // Keep the hash in sync with the active menu so the address bar always shows
   // a shareable link for the current page (normalizes legacy "#dashboard").
   useEffect(() => {
-    if (selectedUserId || selectedHubId || selectedRoleContent || selectedShippingModeId || selectedUnitId || selectedCategoryId || selectedOfferId || selectedCouponId) return;
+    if (selectedUserId || selectedHubId || selectedRoleContent || selectedShippingModeId || selectedUnitId || selectedCategoryId || selectedProductId || selectedCommissionId || selectedGstId || selectedOfferId || selectedCouponId) return;
     if (!activeMenuId) return;
     const menuHash = `#dashboard/${activeMenuId}`;
     if (window.location.hash === menuHash) return;
@@ -576,6 +680,9 @@ export default function DashboardPage({
     selectedShippingModeId,
     selectedUnitId,
     selectedCategoryId,
+    selectedProductId,
+    selectedCommissionId,
+    selectedGstId,
     selectedOfferId,
     selectedCouponId,
     onNavigate,
@@ -1003,6 +1110,9 @@ export default function DashboardPage({
                           setSelectedShippingModeId(null);
                           setSelectedUnitId(null);
                           setSelectedCategoryId(null);
+                          setSelectedProductId(null);
+                          setSelectedCommissionId(null);
+                          setSelectedGstId(null);
                           setSelectedOfferId(null);
                           setSelectedCouponId(null);
                           setActiveMenuId(item.id);
@@ -2665,6 +2775,53 @@ export default function DashboardPage({
           )}
 
         {/* ======================================================== */}
+        {/* CONTENT VIEW: CATALOG - PRODUCTS                          */}
+        {/* Paginated list of products with Add / Edit / Approve / Delete */}
+        {/* ======================================================== */}
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedProductId &&
+          activeMenuId === 'products' && (
+            <ProductsPage
+              onOpenForm={(id, mode = 'view') => {
+                setProductInitialMode(mode);
+                setSelectedProductId(id);
+                onNavigate?.(`products/${id}`);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          selectedProductId && (
+            <ProductFormPage
+              productId={selectedProductId}
+              initialMode={selectedProductId === 'new' ? 'add' : productInitialMode}
+              onBack={() => {
+                setSelectedProductId(null);
+                onNavigate?.('dashboard/products', true);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedProductId &&
+          activeMenuId === 'product_reviews' && <ProductReviewsPage />}
+
+        {/* ======================================================== */}
         {/* CONTENT VIEW: CATALOG - CATEGORIES                        */}
         {/* Paginated list of catalog categories with Add / Edit / Delete */}
         {/* ======================================================== */}
@@ -2696,6 +2853,88 @@ export default function DashboardPage({
               onBack={() => {
                 setSelectedCategoryId(null);
                 onNavigate?.('dashboard/categories', true);
+              }}
+            />
+          )}
+
+        {/* ======================================================== */}
+        {/* CONTENT VIEW: FINANCE & TAX - COMMISSION CONFIGURATION     */}
+        {/* Platform commission for Sellers / Franchises / Doots       */}
+        {/* ======================================================== */}
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedCommissionId &&
+          activeMenuId === 'commissions' &&
+          hasRolePermission(['super_admin', 'admin']) && (
+            <CommissionsPage
+              onOpenForm={(id, mode = 'view') => {
+                setCommissionInitialMode(mode);
+                setSelectedCommissionId(id);
+                onNavigate?.(`commission/${id}`);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          selectedCommissionId &&
+          hasRolePermission(['super_admin', 'admin']) && (
+            <CommissionFormPage
+              commissionId={selectedCommissionId}
+              initialCommission={selectedCommissionId === 'new' ? 'add' : commissionInitialMode}
+              onBack={() => {
+                setSelectedCommissionId(null);
+                onNavigate?.('dashboard/commissions', true);
+              }}
+            />
+          )}
+
+        {/* ======================================================== */}
+        {/* CONTENT VIEW: FINANCE & TAX - GST CONFIGURATION           */}
+        {/* Manage all Indian GST slabs (add / edit / delete)         */}
+        {/* ======================================================== */}
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedCommissionId &&
+          !selectedGstId &&
+          activeMenuId === 'gst' &&
+          hasRolePermission(['super_admin', 'admin']) && (
+            <GstPage
+              onOpenForm={(id, mode = 'view') => {
+                setGstInitialMode(mode);
+                setSelectedGstId(id);
+                onNavigate?.(`gst/${id}`);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedCommissionId &&
+          selectedGstId &&
+          hasRolePermission(['super_admin', 'admin']) && (
+            <GstFormPage
+              gstId={selectedGstId}
+              initialGst={selectedGstId === 'new' ? 'add' : gstInitialMode}
+              onBack={() => {
+                setSelectedGstId(null);
+                onNavigate?.('dashboard/gst', true);
               }}
             />
           )}

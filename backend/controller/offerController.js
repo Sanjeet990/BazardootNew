@@ -1,4 +1,5 @@
 const Offer = require('../models/Offer');
+const User = require('../models/User');
 
 function getEffectiveRole(req) {
   const roles = Array.isArray(req.user?.roles) ? req.user.roles : [];
@@ -69,11 +70,30 @@ exports.getSellerOffers = async (req, res) => {
   try {
     const sellerId = req.params.sellerId;
     const now = new Date();
+    const seller = await User.findById(sellerId).select('sellerStoreAddress').lean();
+    const sellerState = String(seller?.sellerStoreAddress?.state || '').trim();
+    const sellerDistrict = String(seller?.sellerStoreAddress?.district || '').trim();
+
+    const scopeConditions = [{ scope: 'global' }, { scope: 'seller', sellerId }];
+    if (sellerState) {
+      scopeConditions.push({
+        scope: 'state',
+        state: new RegExp(`^${sellerState.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+      });
+    }
+    if (sellerState && sellerDistrict) {
+      scopeConditions.push({
+        scope: 'district',
+        state: new RegExp(`^${sellerState.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+        district: new RegExp(`^${sellerDistrict.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+      });
+    }
+
     const filter = {
       isActive: true,
       startDate: { $lte: now },
       endDate: { $gte: now },
-      $or: [{ scope: 'global' }, { scope: 'seller', sellerId }],
+      $or: scopeConditions,
     };
 
     const items = await Offer.find(filter).sort({ createdAt: -1 });

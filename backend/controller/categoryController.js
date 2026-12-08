@@ -1,4 +1,6 @@
+const mongoose = require('mongoose');
 const Category = require('../models/Category');
+const GstSlab = require('../models/GstSlab');
 
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -6,6 +8,38 @@ function escapeRegex(value) {
 
 function buildNameRegex(value) {
   return new RegExp(`^${escapeRegex(String(value).trim())}$`, 'i');
+}
+
+function buildSearchRegex(value) {
+  return new RegExp(escapeRegex(String(value).trim()), 'i');
+}
+
+/** Resolve an optional GST slab id, returning null when none was selected. */
+async function resolveGstSlab(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (!mongoose.Types.ObjectId.isValid(String(value))) {
+    const error = new Error('The selected GST slab was not found.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const slab = await GstSlab.findById(String(value));
+  if (!slab) {
+    const error = new Error('The selected GST slab was not found.');
+    error.statusCode = 400;
+    throw error;
+  }
+  return slab._id;
+}
+
+function parsePlatformCommission(value) {
+  if (value === undefined || value === null || value === '') return 0;
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount < 0) {
+    const error = new Error('Platform commission must be a non-negative amount.');
+    error.statusCode = 400;
+    throw error;
+  }
+  return Math.round(amount * 100) / 100;
 }
 
 /**
@@ -25,13 +59,14 @@ exports.getCategories = async (req, res) => {
     }
     if (search) {
       filter.$or = [
-        { name: { $regex: buildNameRegex(search), $options: 'i' } },
-        { description: { $regex: buildNameRegex(search), $options: 'i' } },
+        { name: { $regex: buildSearchRegex(search) } },
+        { description: { $regex: buildSearchRegex(search) } },
       ];
     }
 
     const [items, total] = await Promise.all([
       Category.find(filter)
+        .populate('gstSlab', 'label rate')
         .sort({ createdAt: 1 })
         .skip((page - 1) * limit)
         .limit(limit),
@@ -63,7 +98,7 @@ exports.getCategories = async (req, res) => {
 exports.getCategoryById = async (req, res) => {
   try {
     const { id } = req.params;
-    const category = await Category.findById(id);
+    const category = await Category.findById(id).populate('gstSlab', 'label rate');
 
     if (!category) {
       return res.status(404).json({
@@ -91,7 +126,7 @@ exports.getCategoryById = async (req, res) => {
  */
 exports.createCategory = async (req, res) => {
   try {
-    const { name, description, parents, coverImage, icon, isActive } = req.body;
+    const { name, description, parents, coverImage, icon, platformCommission, gstSlab, isActive } = req.body;
 
     if (!name || !String(name).trim()) {
       return res.status(400).json({
@@ -124,12 +159,17 @@ exports.createCategory = async (req, res) => {
       }
     }
 
+    const resolvedGstSlab = await resolveGstSlab(gstSlab);
+    const resolvedCommission = parsePlatformCommission(platformCommission);
+
     const created = await Category.create({
       name: String(name).trim(),
       description: String(description || '').trim(),
       parents: parentIds,
       coverImage: String(coverImage || ''),
       icon: String(icon || 'Package'),
+      platformCommission: resolvedCommission,
+      gstSlab: resolvedGstSlab,
       isActive: Boolean(isActive),
     });
 
@@ -140,9 +180,9 @@ exports.createCategory = async (req, res) => {
     });
   } catch (error) {
     console.error('createCategory Error:', error);
-    return res.status(500).json({
+    return res.status(error.statusCode || 500).json({
       status: 'error',
-      message: 'Failed to create category.',
+      message: error.statusCode ? error.message : 'Failed to create category.',
     });
   }
 };
@@ -154,7 +194,7 @@ exports.createCategory = async (req, res) => {
 exports.updateCategory = async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, description, parents, coverImage, icon, isActive } = req.body;
+    const { name, description, parents, coverImage, icon, platformCommission, gstSlab, isActive } = req.body;
 
     const category = await Category.findById(id);
     if (!category) {
@@ -187,6 +227,8 @@ exports.updateCategory = async (req, res) => {
     if (description !== undefined) category.description = String(description || '').trim();
     if (coverImage !== undefined) category.coverImage = String(coverImage || '');
     if (icon !== undefined) category.icon = String(icon || 'Package');
+    if (platformCommission !== undefined) category.platformCommission = parsePlatformCommission(platformCommission);
+    if (gstSlab !== undefined) category.gstSlab = await resolveGstSlab(gstSlab);
     if (isActive !== undefined) category.isActive = Boolean(isActive);
 
     if (parents !== undefined) {
@@ -214,9 +256,9 @@ exports.updateCategory = async (req, res) => {
     });
   } catch (error) {
     console.error('updateCategory Error:', error);
-    return res.status(500).json({
+    return res.status(error.statusCode || 500).json({
       status: 'error',
-      message: 'Failed to update category.',
+      message: error.statusCode ? error.message : 'Failed to update category.',
     });
   }
 };
