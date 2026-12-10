@@ -7,6 +7,11 @@ const DEFAULT_IMAGE_BASE_URLS = {
   openai: 'https://api.openai.com/v1',
 };
 
+const DEFAULT_TEXT_BASE_URLS = {
+  openai: 'https://api.openai.com/v1',
+  ollama: 'http://127.0.0.1:11434',
+};
+
 function isAdminUser(req) {
   return Boolean(req.user?.roles?.some((role) => role === 'super_admin' || role === 'admin'));
 }
@@ -64,7 +69,8 @@ function serializeTextSection(section) {
   const s = section?.toObject ? section.toObject() : section || {};
   return {
     enabled: Boolean(s.enabled),
-    baseUrl: s.baseUrl || 'https://api.openai.com/v1',
+    provider: s.provider === 'ollama' ? 'ollama' : 'openai',
+    baseUrl: s.baseUrl || DEFAULT_TEXT_BASE_URLS.openai,
     models: s.models || [],
     defaultModel: s.defaultModel || '',
     requestHeaders: s.requestHeaders || [],
@@ -166,7 +172,8 @@ exports.updateTextAIConfig = async (req, res) => {
     const config = await getOrCreateConfig();
 
     const body = req.body || {};
-    const baseUrl = String(body.baseUrl || 'https://api.openai.com/v1').trim();
+    const provider = body.provider === 'ollama' ? 'ollama' : 'openai';
+    const baseUrl = String(body.baseUrl || DEFAULT_TEXT_BASE_URLS[provider]).trim();
     if (!/^https?:\/\//i.test(baseUrl)) {
       return res.status(400).json({
         status: 'fail',
@@ -175,11 +182,16 @@ exports.updateTextAIConfig = async (req, res) => {
     }
 
     const models = normalizeModelList(body.models);
-    const defaultModel = String(body.defaultModel || '').trim();
+    let defaultModel = String(body.defaultModel || '').trim();
+    if (defaultModel && !models.includes(defaultModel)) {
+      models.unshift(defaultModel);
+    }
+    if (!defaultModel) defaultModel = models[0] || '';
 
+    config.text.provider = provider;
     config.text.baseUrl = baseUrl.replace(/\/+$/, '');
-    config.text.models = models;
-    config.text.defaultModel = defaultModel || models[0] || '';
+    config.text.models = models.slice(0, 50);
+    config.text.defaultModel = defaultModel;
     config.text.enabled = Boolean(body.enabled);
     config.text.requestHeaders = normalizeHeaderRows(body.requestHeaders);
     config.text.timeoutMs = clampTimeout(body.timeoutMs, config.text.timeoutMs || 60000);
@@ -250,10 +262,12 @@ exports.testTextAIConfig = async (req, res) => {
 
     const merged = {
       ...(config.text.toObject ? config.text.toObject() : config.text),
+      ...(body.provider ? { provider: body.provider === 'ollama' ? 'ollama' : 'openai' } : {}),
       ...(body.baseUrl ? { baseUrl: String(body.baseUrl).trim() } : {}),
       ...(body.apiKey && String(body.apiKey).trim() ? { apiKey: String(body.apiKey).trim() } : {}),
       ...(body.requestHeaders ? { requestHeaders: normalizeHeaderRows(body.requestHeaders) } : {}),
       ...(body.timeoutMs ? { timeoutMs: clampTimeout(body.timeoutMs, 30000) } : {}),
+      ...(body.clearApiKey === true ? { apiKey: '' } : {}),
     };
 
     const result = await listTextModels(merged);

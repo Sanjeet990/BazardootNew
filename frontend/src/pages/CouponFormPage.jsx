@@ -11,6 +11,7 @@ import {
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 import ConfirmDeleteModal from '../components/ConfirmDeleteModal';
+import AiAssistModal, { AiAssistButton } from '../components/AiAssistModal';
 
 export default function CouponFormPage({ couponId, initialCoupon = 'view', onBack }) {
   const isEdit = Boolean(couponId && couponId !== 'new');
@@ -21,6 +22,7 @@ export default function CouponFormPage({ couponId, initialCoupon = 'view', onBac
   const [deleting, setDeleting] = useState(false);
   const [modalAction, setModalAction] = useState(null); // 'delete' | 'invalidate'
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
 
   const [code, setCode] = useState('');
   const [description, setDescription] = useState('');
@@ -169,6 +171,45 @@ export default function CouponFormPage({ couponId, initialCoupon = 'view', onBac
     }
   };
 
+  const handleAiApply = (result) => {
+    if (result && typeof result === 'object' && result.description) {
+      setDescription(String(result.description));
+      toast.success('AI coupon description applied. Review before saving.');
+    }
+  };
+
+  const aiFields = [
+    {
+      key: 'notes',
+      label: 'Coupon notes / audience',
+      type: 'textarea',
+      rows: 3,
+      defaultValue: '',
+      placeholder: 'e.g. First order coupon for new customers in Pune, excludes electronics, no minimum order.',
+    },
+    {
+      key: 'tone',
+      label: 'Tone',
+      type: 'select',
+      options: ['Professional', 'Friendly', 'Urgent', 'Premium'],
+      defaultValue: 'Friendly',
+    },
+  ];
+
+  const aiContext = {
+    code,
+    discountType,
+    discountValue,
+    minOrderAmount,
+    maxOrderAmount,
+    validFrom,
+    validTo,
+    userScope,
+    productScope,
+    sellerName,
+    currentDescription: description,
+  };
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center py-16 space-y-3 text-slate-400">
@@ -291,9 +332,12 @@ export default function CouponFormPage({ couponId, initialCoupon = 'view', onBac
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Description
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Description
+                </label>
+                <AiAssistButton compact label="AI write" onClick={() => setAiOpen(true)} />
+              </div>
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -540,6 +584,17 @@ export default function CouponFormPage({ couponId, initialCoupon = 'view', onBac
         </form>
       )}
 
+      <AiAssistModal
+        isOpen={aiOpen}
+        onClose={() => setAiOpen(false)}
+        taskId="coupon_description"
+        title="AI Coupon Description"
+        description="Write a short, accurate coupon description using the code, discount and validity already filled in."
+        fields={aiFields}
+        context={aiContext}
+        onApply={handleAiApply}
+        applyLabel="Use this description"
+      />
       <ConfirmDeleteModal
         isOpen={deleteModalOpen}
         title="Delete Coupon"

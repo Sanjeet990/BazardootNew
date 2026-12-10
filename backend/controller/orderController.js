@@ -6,9 +6,11 @@ const Coupon = require('../models/Coupon');
 const PaymentGatewayConfig = require('../models/PaymentGatewayConfig');
 const SiteSetting = require('../models/SiteSetting');
 const WalletTransaction = require('../models/WalletTransaction');
+const PaymentEntry = require('../models/PaymentEntry');
 const { getGatewayById } = require('../paymentgateways');
 const { sendNotification } = require('../utils/notificationService');
 const { getGlobalWalletEnabled, isWalletEnabledForUser } = require('../utils/walletHelper');
+const { createPaymentRecord } = require('../utils/paymentRecordService');
 const {
   getActiveFranchises,
   findFranchiseForPoint,
@@ -661,6 +663,29 @@ exports.createOrder = async (req, res) => {
         note: `Order payment for ${order.orderNumber}`,
         createdBy: req.user._id,
       });
+
+      // Passbook: money moved from the customer's wallet to the platform.
+      // Internal settlement — no external cash came in.
+      await createPaymentRecord({
+        entryDate: new Date(),
+        direction: 'credit',
+        settlement: 'wallet',
+        channel: 'wallet',
+        purpose: 'order_payment',
+        source: 'order',
+        amount: grandTotal,
+        referenceType: 'Order',
+        referenceId: order._id,
+        orderId: order._id,
+        orderNumber: order.orderNumber,
+        userId: req.user._id,
+        userName: req.user.name || order.deliveryAddress?.fullName || '',
+        userEmail: req.user.email || '',
+        userMobile: req.user.mobile || order.deliveryAddress?.phone || '',
+        description: `Order payment received from wallet for ${order.orderNumber}`,
+        dedupeKey: `order-payment:${order._id}`,
+        createdBy: req.user._id,
+      });
     }
 
     for (const item of resolvedItems) {
@@ -772,6 +797,29 @@ exports.verifyOrderPayment = async (req, res) => {
         });
       }
       await order.save();
+
+      // Passbook: money received for the order via an online gateway.
+      await createPaymentRecord({
+        entryDate: new Date(),
+        direction: 'credit',
+        settlement: order.paymentMethod === 'wallet' ? 'wallet' : 'external',
+        channel: order.paymentMethod,
+        purpose: 'order_payment',
+        source: 'order',
+        amount: order.grandTotal,
+        referenceType: 'Order',
+        referenceId: order._id,
+        orderId: order._id,
+        orderNumber: order.orderNumber,
+        userId: order.userId,
+        userName: order.deliveryAddress?.fullName || req.user?.name || '',
+        userEmail: req.user?.email || '',
+        userMobile: order.deliveryAddress?.phone || req.user?.mobile || '',
+        description: `Order payment received for ${order.orderNumber} (${order.paymentMethod})`,
+        dedupeKey: `order-payment:${order._id}`,
+        createdBy: req.user?._id || null,
+      });
+
       if (wasUnplaced) {
         await notifyOrderRecipients(order, req.user);
       }
@@ -999,6 +1047,12 @@ exports.cancelMyOrder = async (req, res) => {
     await order.save();
     await restoreOrderStock(order);
 
+    const refundOutcome = await processOrderCancellationRefund({
+      order,
+      actorUserId: req.user._id,
+      reasonPrefix: 'Order cancellation refund',
+    });
+
     const notifyTargets = [order.sellerId, order.franchiseId].filter(Boolean);
     await sendNotification({
       recipients: notifyTargets,
@@ -1162,6 +1216,7 @@ exports.updateOrderStatus = async (req, res) => {
     }
 
     const prevStatus = order.orderStatus;
+    const prevPaymentStatus = order.paymentStatus;
     const note = String(req.body?.note || '').trim() || `Order marked as ${nextStatus}`;
 
     order.orderStatus = nextStatus;
@@ -1182,11 +1237,58 @@ exports.updateOrderStatus = async (req, res) => {
 
     await order.save();
 
+    // Passbook: COD cash is only collected when the order is delivered (or an
+    // admin explicitly marks the payment as paid). Dedupe keeps this one-time.
+    const becamePaid = prevPaymentStatus !== 'paid' && order.paymentStatus === 'paid';
+    const codCashCollected = order.paymentMethod === 'cod' && nextStatus === 'delivered';
+    if (becamePaid || codCashCollected) {
+      await createPaymentRecord({
+        entryDate: new Date(),
+        direction: 'credit',
+        settlement: order.paymentMethod === 'wallet' ? 'wallet' : 'external',
+        channel: order.paymentMethod === 'cod' ? 'cash' : order.paymentMethod,
+        purpose: 'order_payment',
+        source: 'order',
+        amount: order.grandTotal,
+        referenceType: 'Order',
+        referenceId: order._id,
+        orderId: order._id,
+        orderNumber: order.orderNumber,
+        userId: order.userId,
+        userName: order.deliveryAddress?.fullName || '',
+        userMobile: order.deliveryAddress?.phone || '',
+        description: `Order payment received for ${order.orderNumber}${
+          order.paymentMethod === 'cod' ? ' (cash on delivery)' : ''
+        }`,
+        dedupeKey: `order-payment:${order._id}`,
+        createdBy: req.user._id,
+      });
+    }
+
+    let refundOutcome = { handled: false };
     if (
       ['rejected', 'cancelled'].includes(nextStatus) &&
       !['rejected', 'cancelled'].includes(prevStatus)
     ) {
       await restoreOrderStock(order);
+      refundOutcome = await processOrderCancellationRefund({
+        order,
+        actorUserId: req.user._id,
+        reasonPrefix: nextStatus === 'rejected' ? 'Order rejection refund' : 'Order cancellation refund',
+      });
+    }
+
+    if (prevPaymentStatus !== 'refunded' && order.paymentStatus === 'refunded' && !refundOutcome?.handled) {
+      await sendNotification({
+        recipients: [order.userId],
+        actorId: req.user._id,
+        type: 'order_refunded',
+        title: `Refund Confirmed: ${order.orderNumber}`,
+        message: `Your payment of ₹${order.grandTotal} for Order ${order.orderNumber} has been marked as refunded.`,
+        entityType: 'Order',
+        entityId: order._id,
+        actionUrl: '#orders',
+      });
     }
 
     // Notify customer on every order status update
@@ -1213,3 +1315,125 @@ exports.updateOrderStatus = async (req, res) => {
 };
 
 exports.ORDER_MANAGER_ROLES = ORDER_MANAGER_ROLES;
+
+/**
+ * Refunds a paid non-COD order immediately into the user's wallet if wallet is enabled for them,
+ * or queues a pending `to_pay` entry in Admin Payments -> To Pay if wallet is disabled.
+ */
+async function processOrderCancellationRefund({ order, actorUserId, reasonPrefix = 'Order cancellation refund' }) {
+  try {
+    if (!order || order.paymentMethod === 'cod' || order.paymentStatus !== 'paid') {
+      return { handled: false };
+    }
+    const amount = Math.round(Number(order.grandTotal || 0) * 100) / 100;
+    if (amount <= 0) return { handled: false };
+
+    const [customer, globalWalletEnabled] = await Promise.all([
+      User.findById(order.userId).select('name email mobile walletBalance walletEnabled').lean(),
+      getGlobalWalletEnabled(),
+    ]);
+
+    if (!customer) return { handled: false };
+
+    if (isWalletEnabledForUser(customer, globalWalletEnabled)) {
+      const updatedUser = await User.findByIdAndUpdate(
+        customer._id,
+        { $inc: { walletBalance: amount } },
+        { new: true }
+      ).select('walletBalance');
+
+      await WalletTransaction.create({
+        userId: customer._id,
+        type: 'credit',
+        amount,
+        balanceAfter: Math.round(Number(updatedUser?.walletBalance || 0) * 100) / 100,
+        purpose: 'order_refund',
+        status: 'completed',
+        paymentMethod: 'wallet',
+        paymentGatewayOrderId: order.orderNumber,
+        orderId: order._id,
+        note: `${reasonPrefix} for ${order.orderNumber}`,
+        createdBy: actorUserId || null,
+      });
+
+      // Passbook: refund debited from the platform but settled into the
+      // customer's wallet, so no external cash physically left the business.
+      await createPaymentRecord({
+        entryDate: new Date(),
+        direction: 'debit',
+        settlement: 'wallet',
+        channel: 'wallet',
+        purpose: 'refund',
+        source: 'order',
+        amount,
+        referenceType: 'Order',
+        referenceId: order._id,
+        orderId: order._id,
+        orderNumber: order.orderNumber,
+        userId: customer._id,
+        userName: customer.name || '',
+        userEmail: customer.email || '',
+        userMobile: customer.mobile || '',
+        description: `${reasonPrefix} for ${order.orderNumber} (refunded to wallet)`,
+        dedupeKey: `order-refund:${order._id}`,
+        createdBy: actorUserId || null,
+      });
+
+      order.paymentStatus = 'refunded';
+      await order.save();
+
+      await sendNotification({
+        recipients: [customer._id],
+        actorId: actorUserId || null,
+        type: 'wallet_refund',
+        title: `₹${amount} Refunded to Wallet`,
+        message: `₹${amount} for Order ${order.orderNumber} has been credited instantly to your Bazardoot Wallet.`,
+        entityType: 'Order',
+        entityId: order._id,
+        actionUrl: '#my-wallet',
+      });
+
+      return { handled: true, refundedToWallet: true, amount };
+    }
+
+    // Wallet is disabled for this user -> queue in Admin Payments -> To Pay
+    const existingEntry = await PaymentEntry.findOne({
+      orderId: order._id,
+      direction: 'to_pay',
+      status: 'pending',
+    }).lean();
+
+    if (!existingEntry) {
+      await PaymentEntry.create({
+        direction: 'to_pay',
+        status: 'pending',
+        amount,
+        orderId: order._id,
+        orderNumber: order.orderNumber,
+        userId: customer._id,
+        userName: customer.name || order.deliveryAddress?.fullName || '',
+        userEmail: customer.email || '',
+        userMobile: customer.mobile || order.deliveryAddress?.phone || '',
+        paymentMethod: order.paymentMethod,
+        reason: `${reasonPrefix} for ${order.orderNumber} (wallet disabled)`,
+        createdBy: actorUserId || null,
+      });
+
+      await sendNotification({
+        recipients: [customer._id],
+        actorId: actorUserId || null,
+        type: 'refund_queued',
+        title: `Refund Queued: ₹${amount}`,
+        message: `Your refund of ₹${amount} for Order ${order.orderNumber} has been queued for payout by admin.`,
+        entityType: 'Order',
+        entityId: order._id,
+        actionUrl: '#orders',
+      });
+    }
+
+    return { handled: true, queuedToPay: true, amount };
+  } catch (err) {
+    console.error('processOrderCancellationRefund Error:', err);
+    return { handled: false };
+  }
+}

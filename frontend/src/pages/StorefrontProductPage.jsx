@@ -18,6 +18,7 @@ import {
   Star,
   MessageSquare,
   Send,
+  CornerDownRight,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
@@ -735,6 +736,30 @@ export default function StorefrontProductPage({ productId, onBack, onSelectCateg
                   <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                     By {rev.userId?.name || rev.userName}
                   </p>
+
+                  {Array.isArray(rev.replies) && rev.replies.length > 0 && (
+                    <div className="mt-2.5 ml-3 sm:ml-5 pl-3 border-l-2 border-sky-200 dark:border-sky-800 space-y-2">
+                      {rev.replies.map((reply) => (
+                        <div
+                          key={reply._id}
+                          className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 text-[10px] font-extrabold">
+                              <CornerDownRight className="w-2.5 h-2.5" />
+                              <span>{reply.roleLabel || 'Support'}</span>
+                            </span>
+                            <span className="text-[10px] text-slate-400">
+                              {new Date(reply.createdAt).toLocaleDateString()}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                            {reply.comment}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))
             )}

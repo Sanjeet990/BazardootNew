@@ -5,6 +5,7 @@ const PaymentGatewayConfig = require('../models/PaymentGatewayConfig');
 const WalletTransaction = require('../models/WalletTransaction');
 const { discoverGateways, getGatewayById } = require('../paymentgateways');
 const { getGlobalWalletEnabled, isWalletEnabledForUser } = require('../utils/walletHelper');
+const { createPaymentRecord } = require('../utils/paymentRecordService');
 
 /**
  * GET /api/wallet/me
@@ -234,6 +235,26 @@ exports.verifyTopup = async (req, res) => {
         ).select('walletBalance');
         claimed.balanceAfter = Math.round(Number(updatedUser?.walletBalance || 0) * 100) / 100;
         await claimed.save();
+
+        // Passbook: real money entered the platform via the payment gateway.
+        await createPaymentRecord({
+          entryDate: new Date(),
+          direction: 'credit',
+          settlement: 'external',
+          channel: tx.paymentMethod,
+          purpose: 'wallet_topup',
+          source: 'wallet',
+          amount: tx.amount,
+          referenceType: 'WalletTransaction',
+          referenceId: tx._id,
+          userId: req.user._id,
+          userName: req.user.name || '',
+          userEmail: req.user.email || '',
+          userMobile: req.user.mobile || '',
+          description: `Wallet top-up via ${String(tx.paymentMethod || '').toUpperCase()}`,
+          dedupeKey: `wallet-topup:${tx._id}`,
+          createdBy: req.user._id,
+        });
       } else {
         updatedUser = await User.findById(req.user._id).select('walletBalance').lean();
       }

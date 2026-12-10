@@ -180,6 +180,7 @@ function startWorker() {
   const couponRoute = require('./route/couponRoute');
   const mediaRoute = require('./route/mediaRoute');
   const aiConfigRoute = require('./route/aiConfigRoute');
+  const aiAssistRoute = require('./route/aiAssistRoute');
   const productRoute = require('./route/productRoute');
   const reviewRoute = require('./route/reviewRoute');
   const paymentGatewayRoute = require('./route/paymentGatewayRoute');
@@ -188,6 +189,8 @@ function startWorker() {
   const homepageRoute = require('./route/homepageRoute');
   const headerMenuRoute = require('./route/headerMenuRoute');
   const walletRoute = require('./route/walletRoute');
+  const paymentEntryRoute = require('./route/paymentEntryRoute');
+  const paymentRecordRoute = require('./route/paymentRecordRoute');
 
   app.use('/api/health', healthRoute);
   app.use('/api/auth', authRoute);
@@ -209,6 +212,7 @@ function startWorker() {
   app.use('/api/coupons', couponRoute);
   app.use('/api/media', mediaRoute);
   app.use('/api/ai-config', aiConfigRoute);
+  app.use('/api/ai-assist', aiAssistRoute);
   app.use('/api/products', productRoute);
   app.use('/api/reviews', reviewRoute);
   app.use('/api/payment-gateways', paymentGatewayRoute);
@@ -217,6 +221,8 @@ function startWorker() {
   app.use('/api/homepages', homepageRoute);
   app.use('/api/header-menus', headerMenuRoute);
   app.use('/api/wallet', walletRoute);
+  app.use('/api/payments', paymentEntryRoute);
+  app.use('/api/payment-records', paymentRecordRoute);
 
   // Root API route
   app.get('/api', (req, res) => {

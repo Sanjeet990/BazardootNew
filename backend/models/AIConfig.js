@@ -45,6 +45,11 @@ const AIConfigSchema = new mongoose.Schema(
 
     text: {
       enabled: { type: Boolean, default: false },
+      provider: {
+        type: String,
+        enum: ['openai', 'ollama'],
+        default: 'openai',
+      },
       baseUrl: { type: String, default: 'https://api.openai.com/v1', trim: true },
       apiKey: { type: String, default: '', trim: true },
       models: { type: [String], default: [] },

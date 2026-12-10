@@ -18,6 +18,8 @@ import {
   Image as ImageIcon,
   ChevronLeft,
   ChevronRight,
+  Sparkles,
+  MessageSquare,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
@@ -25,6 +27,8 @@ import { useAuth } from '../atoms/authAtom';
 import ConfirmDeleteModal from '../components/ConfirmDeleteModal';
 import ConfirmApprovalModal from '../components/ConfirmApprovalModal';
 import MediaImagePicker from '../components/MediaImagePicker';
+import AiAssistModal, { AiAssistButton, AiTextButton } from '../components/AiAssistModal';
+import ProductCommentsTab from '../components/ProductCommentsTab';
 import { setPageMeta } from '../utils/seo';
 
 const APPROVER_ROLES = ['super_admin', 'admin', 'spm', 'dpm', 'customer_support_manager'];
@@ -41,6 +45,10 @@ const STEPS = [
 export default function ProductFormPage({ productId, initialMode = 'view', onBack }) {
   const { user, activeRole } = useAuth();
   const isNew = !productId || productId === 'new';
+  const visibleSteps = useMemo(
+    () => (isNew ? STEPS : [...STEPS, { id: 6, title: 'Comments', icon: MessageSquare }]),
+    [isNew]
+  );
   const isSellerRole = activeRole === 'seller';
   const canApprove = APPROVER_ROLES.includes(activeRole);
 
@@ -66,6 +74,7 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
   const [approving, setApproving] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [approvalModalOpen, setApprovalModalOpen] = useState(false);
+  const [aiTask, setAiTask] = useState(null);
 
   // Lookup data
   const [sellers, setSellers] = useState([]);
@@ -315,6 +324,11 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
   );
   const isQuickEligible = Boolean(selectedSellerObj?.isQuickEligible);
 
+  const selectedCategoryName = useMemo(() => {
+    const cat = categories.find((c) => String(c._id) === String(categoryId));
+    return cat?.name || '';
+  }, [categories, categoryId]);
+
   useEffect(() => {
     if (sellerId && selectedSellerObj && !isQuickEligible && isQuickProduct) {
       setIsQuickProduct(false);
@@ -440,7 +454,7 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
   };
 
   const handleNext = () => {
-    setCurrentStep((s) => Math.min(STEPS.length - 1, s + 1));
+    setCurrentStep((s) => Math.min(visibleSteps.length - 1, s + 1));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -586,6 +600,230 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
     }
   };
 
+  const slugifyAi = (value) =>
+    String(value || '')
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\s-]/g, '')
+      .trim()
+      .replace(/\s+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 90);
+
+  const applyProductContent = (result) => {
+    if (!result || typeof result !== 'object') return;
+
+    if (result.name) setName(String(result.name).slice(0, 200));
+    if (result.slug) setSlug(slugifyAi(result.slug));
+    if (result.shortDescription) setShortDescription(String(result.shortDescription));
+    if (result.description) setDescription(String(result.description));
+
+    if (Array.isArray(result.highlights) && result.highlights.length > 0) {
+      setHighlights(result.highlights.map((item) => String(item || '').trim()).filter(Boolean).slice(0, 12));
+    }
+    if (Array.isArray(result.tags) && result.tags.length > 0) {
+      const nextTags = result.tags
+        .map((tag) => String(tag || '').replace(/^#/, '').trim().toLowerCase())
+        .filter(Boolean);
+      setTags([...new Set(nextTags)].slice(0, 20));
+    }
+    if (Array.isArray(result.specifications) && result.specifications.length > 0) {
+      setSpecifications(
+        result.specifications
+          .filter((spec) => spec && (spec.key || spec.value))
+          .map((spec) => ({ key: String(spec.key || ''), value: String(spec.value || '') }))
+          .slice(0, 20)
+      );
+    }
+
+    if (result.metaTitle) setMetaTitle(String(result.metaTitle));
+    if (result.metaDescription) setMetaDescription(String(result.metaDescription));
+    if (result.metaKeywords) {
+      setMetaKeywords(
+        Array.isArray(result.metaKeywords) ? result.metaKeywords.join(', ') : String(result.metaKeywords)
+      );
+    }
+
+    toast.success('AI product draft applied. Review the fields before saving.');
+  };
+
+  const applyProductSeo = (result) => {
+    if (!result || typeof result !== 'object') return;
+    if (result.metaTitle) setMetaTitle(String(result.metaTitle));
+    if (result.metaDescription) setMetaDescription(String(result.metaDescription));
+    if (result.metaKeywords) {
+      setMetaKeywords(
+        Array.isArray(result.metaKeywords) ? result.metaKeywords.join(', ') : String(result.metaKeywords)
+      );
+    }
+    toast.success('AI SEO metadata applied. Review before saving.');
+  };
+
+  const applyProductSpecifications = (result) => {
+    const rows = Array.isArray(result?.specifications)
+      ? result.specifications
+      : Array.isArray(result)
+      ? result
+      : [];
+
+    const cleaned = rows
+      .filter((spec) => spec && (spec.key || spec.value))
+      .map((spec) => ({ key: String(spec.key || ''), value: String(spec.value || '') }))
+      .slice(0, 20);
+
+    if (cleaned.length === 0) {
+      toast.warning('The AI could not infer specifications. Add more product details and try again.');
+      return;
+    }
+
+    setSpecifications(cleaned);
+    toast.success('AI specifications applied. Review before saving.');
+  };
+
+  const handleAiApply = (result) => {
+    if (aiTask === 'product_seo') applyProductSeo(result);
+    else if (aiTask === 'product_specifications') applyProductSpecifications(result);
+    else applyProductContent(result);
+  };
+
+  const productAiContext = {
+    name,
+    brand,
+    category: selectedCategoryName,
+    shortDescription,
+    description,
+    highlights,
+    tags,
+    specifications,
+    metaTitle,
+    metaDescription,
+    metaKeywords,
+  };
+
+  const AI_TASK_META = {
+    product_content: {
+      title: 'AI Product Content',
+      description:
+        'Generate the product title, descriptions, highlights, tags, specifications and SEO from a few keywords.',
+      applyLabel: 'Apply to product',
+    },
+    product_seo: {
+      title: 'AI SEO Metadata',
+      description: 'Create a search-friendly meta title, description and keywords for this product.',
+      applyLabel: 'Apply SEO fields',
+    },
+    product_specifications: {
+      title: 'AI Specifications',
+      description: 'Infer a clean specification table from the product name, category and known attributes.',
+      applyLabel: 'Apply specifications',
+    },
+  };
+
+  const aiModalMeta = AI_TASK_META[aiTask] || AI_TASK_META.product_content;
+
+  const aiFields =
+    aiTask === 'product_seo'
+      ? [
+          {
+            key: 'productName',
+            label: 'Product name',
+            type: 'text',
+            defaultValue: name,
+            placeholder: 'e.g. Organic Darjeeling Green Tea 250g',
+            required: true,
+          },
+          { key: 'category', label: 'Category', type: 'text', defaultValue: selectedCategoryName },
+          {
+            key: 'keywords',
+            label: 'Focus keywords / benefits',
+            type: 'textarea',
+            rows: 3,
+            defaultValue: [...highlights, ...tags].join(', '),
+            placeholder: 'organic green tea, 250g, antioxidant, daily wellness',
+          },
+          {
+            key: 'tone',
+            label: 'Tone',
+            type: 'select',
+            defaultValue: 'Professional',
+            options: ['Professional', 'Friendly', 'Premium', 'Playful'],
+          },
+        ]
+      : aiTask === 'product_specifications'
+      ? [
+          {
+            key: 'productName',
+            label: 'Product name',
+            type: 'text',
+            defaultValue: name,
+            placeholder: 'e.g. Organic Darjeeling Green Tea 250g',
+            required: true,
+          },
+          { key: 'category', label: 'Category', type: 'text', defaultValue: selectedCategoryName },
+          {
+            key: 'keywords',
+            label: 'Known attributes / pack details',
+            type: 'textarea',
+            rows: 4,
+            defaultValue: [
+              shortDescription,
+              ...highlights,
+              ...specifications.filter((s) => s.key || s.value).map((s) => `${s.key}: ${s.value}`),
+            ]
+              .filter(Boolean)
+              .join('\n'),
+            placeholder: 'Pack size, material, colour, flavour, usage…',
+          },
+        ]
+      : [
+          {
+            key: 'productName',
+            label: 'Product name / working title',
+            type: 'text',
+            defaultValue: name,
+            placeholder: 'e.g. Organic Darjeeling Green Tea 250g',
+            required: true,
+          },
+          { key: 'category', label: 'Category', type: 'text', defaultValue: selectedCategoryName },
+          { key: 'brand', label: 'Brand', type: 'text', defaultValue: brand },
+          {
+            key: 'keywords',
+            label: 'Key features / keywords',
+            type: 'textarea',
+            rows: 3,
+            defaultValue: [shortDescription, ...highlights].filter(Boolean).join('\n'),
+            placeholder: 'Pack size, material, colour, flavour, who it is for…',
+          },
+          {
+            key: 'tone',
+            label: 'Tone',
+            type: 'select',
+            defaultValue: 'Professional',
+            options: ['Professional', 'Friendly', 'Premium', 'Playful'],
+          },
+          {
+            key: 'language',
+            label: 'Language',
+            type: 'select',
+            defaultValue: 'English (India)',
+            options: ['English (India)', 'Hindi', 'Hinglish'],
+          },
+          {
+            key: 'mode',
+            label: 'Mode',
+            type: 'select',
+            defaultValue:
+              description || shortDescription || highlights.length > 0 || tags.length > 0
+                ? 'Improve existing copy'
+                : 'Create fresh copy',
+            options: ['Create fresh copy', 'Improve existing copy'],
+            wide: true,
+            hint: '“Improve” keeps the current facts and rewrites the existing copy. Applying replaces non-empty fields on the left.',
+          },
+        ];
+
   const inputCls =
     'w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-500 disabled:opacity-70 disabled:cursor-not-allowed';
   const labelCls = 'block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5';
@@ -631,7 +869,7 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
               )}
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Step {currentStep + 1} of {STEPS.length}: {STEPS[currentStep].title}
+              Step {currentStep + 1} of {visibleSteps.length}: {visibleSteps[currentStep]?.title}
               {!isNew && approvedByName
                 ? ` • Approved by ${approvedByName}${approvedAt ? ` on ${new Date(approvedAt).toLocaleDateString()}` : ''}`
                 : ''}
@@ -693,8 +931,8 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
 
       {/* Stepper Bar */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 shadow-sm">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
-          {STEPS.map((step) => {
+        <div className={`grid grid-cols-2 sm:grid-cols-3 ${isNew ? 'lg:grid-cols-6' : 'lg:grid-cols-7'} gap-1.5`}>
+          {visibleSteps.map((step) => {
             const Icon = step.icon;
             const active = currentStep === step.id;
             const completed = currentStep > step.id;
@@ -739,6 +977,25 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
         {/* STEP 1: Basic Info */}
         {currentStep === 0 && (
           <div className={cardCls}>
+            {isEditing && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-gradient-to-r from-violet-50 to-sky-50 dark:from-violet-950/30 dark:to-sky-950/30 border border-violet-200 dark:border-violet-900/50">
+                <div className="flex items-start space-x-2.5 min-w-0">
+                  <Sparkles className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900 dark:text-white">AI Content Assistant</p>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
+                      Generate the title, descriptions, highlights, tags, specifications and SEO from a few keywords.
+                    </p>
+                  </div>
+                </div>
+                <AiAssistButton
+                  label="Generate with AI"
+                  onClick={() => setAiTask('product_content')}
+                  className="self-start sm:self-auto"
+                />
+              </div>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               <div>
                 <label className={labelCls}>Seller *</label>
@@ -1329,14 +1586,17 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
               <div className="flex items-center justify-between">
                 <label className={labelCls}>Technical / Product Specifications</label>
                 {isEditing && (
-                  <button
-                    type="button"
-                    onClick={addSpec}
-                    className="inline-flex items-center space-x-1 text-xs font-bold text-sky-600 hover:text-sky-500"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Spec</span>
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <AiTextButton label="Generate specs" onClick={() => setAiTask('product_specifications')} />
+                    <button
+                      type="button"
+                      onClick={addSpec}
+                      className="inline-flex items-center space-x-1 text-xs font-bold text-sky-600 hover:text-sky-500"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Spec</span>
+                    </button>
+                  </div>
                 )}
               </div>
               {specifications.map((spec, idx) => (
@@ -1859,6 +2119,12 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
             </div>
 
             <div className="pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="md:col-span-2 flex items-center justify-between">
+                <p className={labelCls}>SEO Metadata</p>
+                {isEditing && (
+                  <AiTextButton label="Generate SEO" onClick={() => setAiTask('product_seo')} />
+                )}
+              </div>
               <div>
                 <label className={labelCls}>Meta Title</label>
                 <input
@@ -1920,17 +2186,28 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
           </div>
 
           <div className="flex items-center space-x-3">
-            {currentStep < STEPS.length - 1 ? (
+            {currentStep === 5 && isEditing && (
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center space-x-2 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md shadow-emerald-600/20 disabled:opacity-50 transition-all"
+              >
+                <Save className="w-4 h-4" />
+                <span>{saving ? 'Saving...' : isNew ? 'Create Product' : 'Save Changes'}</span>
+              </button>
+            )}
+            {currentStep < visibleSteps.length - 1 ? (
               <button
                 type="button"
                 onClick={handleNext}
                 className="inline-flex items-center space-x-1.5 px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shadow-sm transition-colors"
               >
-                <span>Next: {STEPS[currentStep + 1].title}</span>
+                <span>Next: {visibleSteps[currentStep + 1]?.title}</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             ) : (
-              isEditing && (
+              isEditing &&
+              currentStep !== 6 && (
                 <button
                   type="submit"
                   disabled={saving}
@@ -1945,7 +2222,28 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
         </div>
       </form>
 
+      {/* STEP 7 (Existing products): Comments Tab */}
+      {!isNew && currentStep === 6 && (
+        <ProductCommentsTab
+          productId={productId}
+          activeRole={activeRole}
+          currentUserId={user?._id}
+        />
+      )}
+
       {/* Modals */}
+      <AiAssistModal
+        isOpen={Boolean(aiTask)}
+        onClose={() => setAiTask(null)}
+        taskId={aiTask || 'product_content'}
+        title={aiModalMeta.title}
+        description={aiModalMeta.description}
+        fields={aiFields}
+        context={productAiContext}
+        onApply={handleAiApply}
+        applyLabel={aiModalMeta.applyLabel}
+        footerNote="Generated with the Text AI model configured in Dashboard → AI Configuration. Review all facts before saving."
+      />
       <ConfirmDeleteModal
         isOpen={deleteModalOpen}
         title="Delete Product"

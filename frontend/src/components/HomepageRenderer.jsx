@@ -211,6 +211,29 @@ function CategoryCard({ category, onSelect }) {
   );
 }
 
+const STOREFRONT_CACHE_KEY = 'bd_cached_storefront_homepage';
+
+function readCachedStorefrontHomepage() {
+  try {
+    const raw = localStorage.getItem(STOREFRONT_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedStorefrontHomepage(data) {
+  try {
+    if (data && typeof data === 'object') {
+      localStorage.setItem(STOREFRONT_CACHE_KEY, JSON.stringify(data));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export default function HomepageRenderer({
   previewHomepageId = '',
   onExitPreview,
@@ -220,14 +243,18 @@ export default function HomepageRenderer({
   fallbackContent,
 }) {
   const { location } = useDeliveryLocation();
-  const [loading, setLoading] = useState(true);
-  const [homepage, setHomepage] = useState(null);
+  const initialCached = !previewHomepageId ? readCachedStorefrontHomepage() : null;
+  const [loading, setLoading] = useState(!initialCached);
+  const [homepage, setHomepage] = useState(initialCached);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
     let active = true;
     async function load() {
-      setLoading(true);
+      const cached = !previewHomepageId ? readCachedStorefrontHomepage() : null;
+      if (!cached) {
+        setLoading(true);
+      }
       setErrorMsg('');
       try {
         const res = await apiClient.get('/api/homepages/storefront', {
@@ -240,11 +267,26 @@ export default function HomepageRenderer({
           },
         });
         if (!active) return;
-        setHomepage(res.data?.data || null);
+        const fresh = res.data?.data || null;
+        if (fresh) {
+          setHomepage(fresh);
+          if (!previewHomepageId) {
+            writeCachedStorefrontHomepage(fresh);
+          }
+        } else if (cached) {
+          setHomepage(cached);
+        } else {
+          setHomepage(null);
+        }
       } catch (err) {
         if (!active) return;
-        setHomepage(null);
-        setErrorMsg(err.response?.data?.message || 'Failed to load storefront homepage.');
+        if (cached) {
+          setHomepage(cached);
+          setErrorMsg('');
+        } else {
+          setHomepage(null);
+          setErrorMsg(err.response?.data?.message || 'Failed to load storefront homepage.');
+        }
       } finally {
         if (active) setLoading(false);
       }

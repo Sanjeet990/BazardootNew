@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
+import AiAssistModal, { AiAssistButton } from '../components/AiAssistModal';
 
 const quillModules = {
   toolbar: [
@@ -62,6 +63,7 @@ export default function PageFormPage({ pageId = null, onBack, onSaved }) {
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
 
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
@@ -145,6 +147,56 @@ export default function PageFormPage({ pageId = null, onBack, onSaved }) {
     }
   };
 
+  const handleAiApply = (result) => {
+    if (!result || typeof result !== 'object') return;
+    if (result.title && !title.trim()) setTitle(String(result.title).slice(0, 160));
+    if (result.content) {
+      setContent(String(result.content));
+      setPreviewMode(false);
+    }
+    toast.success('AI draft added to the editor. Review, refine and save when ready.');
+  };
+
+  const aiFields = [
+    {
+      key: 'brief',
+      label: 'What should this page cover?',
+      type: 'textarea',
+      rows: 4,
+      defaultValue: '',
+      placeholder: 'e.g. A buying guide for monsoon skincare with product tips, storage advice and a call to browse.',
+      required: true,
+    },
+    {
+      key: 'mode',
+      label: 'Mode',
+      type: 'select',
+      options: ['Draft new content', 'Rewrite existing content'],
+      defaultValue: content ? 'Rewrite existing content' : 'Draft new content',
+    },
+    {
+      key: 'tone',
+      label: 'Tone',
+      type: 'select',
+      options: ['Professional', 'Friendly', 'Premium', 'Playful', 'Formal'],
+      defaultValue: 'Friendly',
+    },
+    {
+      key: 'length',
+      label: 'Length',
+      type: 'select',
+      options: ['Concise (350-500 words)', 'Standard (500-700 words)', 'Detailed (700-900 words)'],
+      defaultValue: 'Standard (500-700 words)',
+    },
+  ];
+
+  const aiContext = {
+    pageTitle: title,
+    pageType: 'Custom storefront page',
+    currentContent: content,
+    isPolicy: false,
+  };
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center py-16 space-y-3 text-slate-400">
@@ -209,14 +261,17 @@ export default function PageFormPage({ pageId = null, onBack, onSaved }) {
             <span>{isEdit ? 'Page Content' : 'New Page Content'}</span>
           </h2>
 
-          <button
-            type="button"
-            onClick={() => setPreviewMode((p) => !p)}
-            className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors self-start sm:self-auto"
-          >
-            <Eye className="w-3.5 h-3.5 text-slate-500" />
-            <span>{previewMode ? 'Back to Editor' : 'Live Preview'}</span>
-          </button>
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <AiAssistButton compact label="AI Draft" onClick={() => setAiOpen(true)} />
+            <button
+              type="button"
+              onClick={() => setPreviewMode((p) => !p)}
+              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors"
+            >
+              <Eye className="w-3.5 h-3.5 text-slate-500" />
+              <span>{previewMode ? 'Back to Editor' : 'Live Preview'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Title + Slug */}
@@ -348,6 +403,19 @@ export default function PageFormPage({ pageId = null, onBack, onSaved }) {
           )}
         </button>
       </div>
+
+      <AiAssistModal
+        isOpen={aiOpen}
+        onClose={() => setAiOpen(false)}
+        taskId="page_content"
+        title={isEdit ? 'AI Rewrite Page' : 'AI Draft Page'}
+        description="Generate a structured page from a short brief, or rewrite the existing content in a different tone."
+        fields={aiFields}
+        context={aiContext}
+        onApply={handleAiApply}
+        applyLabel="Insert into editor"
+        footerNote="Generated with the Text AI model configured in Dashboard → AI Configuration. Review facts before publishing."
+      />
     </div>
   );
 }

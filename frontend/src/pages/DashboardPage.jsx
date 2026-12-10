@@ -63,7 +63,10 @@ import {
   Receipt,
   Wallet,
   LayoutTemplate,
-  ClipboardCheck
+  ClipboardCheck,
+  ArrowUpRight,
+  ArrowDownLeft,
+  BookOpen,
 } from 'lucide-react';
 import { useAuth } from '../atoms/authAtom';
 import { useTheme } from '../atoms/themeAtom';
@@ -97,6 +100,9 @@ import ProductFormPage from './ProductFormPage';
 import ProductReviewsPage from './ProductReviewsPage';
 import PaymentGatewaysPage from './PaymentGatewaysPage';
 import OrderWalletSettingsPage from './OrderWalletSettingsPage';
+import AdminPaymentsPage from './AdminPaymentsPage';
+import AdminPaymentRecordsPage from './AdminPaymentRecordsPage';
+import PaymentRecordFormPage from './PaymentRecordFormPage';
 import AdminOrdersPage from './AdminOrdersPage';
 import AdminOrderDetailsPage from './AdminOrderDetailsPage';
 import AdminReturnsPage from './AdminReturnsPage';
@@ -377,6 +383,34 @@ const MENU_SCHEMA = [
     ],
   },
   {
+    category: 'Payments',
+    id: 'payments_section',
+    roles: ['super_admin', 'admin'],
+    items: [
+      {
+        id: 'payments_to_pay',
+        label: 'To Pay',
+        icon: ArrowUpRight,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Payments', 'To Pay'],
+      },
+      {
+        id: 'payments_to_receive',
+        label: 'To Receive',
+        icon: ArrowDownLeft,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Payments', 'To Receive'],
+      },
+      {
+        id: 'payment_records',
+        label: 'Records',
+        icon: BookOpen,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Payments', 'Records'],
+      },
+    ],
+  },
+  {
     // Media & AI: the gallery is available to every operational (non-customer)
     // management role, but each user only sees/manages their own uploads.
     category: 'Media & AI',
@@ -487,6 +521,7 @@ export default function DashboardPage({
   viewingGstId = null,
   viewingOfferId = null,
   viewingCouponId = null,
+  viewingPaymentRecordId = null,
 }) {
   const { user, activeRole, switchRole, logout } = useAuth();
   const { theme, setTheme } = useTheme();
@@ -525,6 +560,9 @@ export default function DashboardPage({
   // Selected Coupon ID ('new' or ObjectId) when viewing/adding/editing on a separate page
   const [selectedCouponId, setSelectedCouponId] = useState(viewingCouponId);
   const [couponInitialMode, setCouponInitialMode] = useState('view');
+  // Selected Payment Record ID ('new' or ObjectId) when viewing/adding/editing the passbook
+  const [selectedPaymentRecordId, setSelectedPaymentRecordId] = useState(viewingPaymentRecordId);
+  const [paymentRecordInitialMode, setPaymentRecordInitialMode] = useState('view');
 
   useEffect(() => {
     setSelectedUserId(viewingUserId);
@@ -689,6 +727,21 @@ export default function DashboardPage({
     }
   }, [viewingCouponId]);
 
+  useEffect(() => {
+    setSelectedPaymentRecordId(viewingPaymentRecordId);
+    if (viewingPaymentRecordId) {
+      setSelectedUserId(null);
+      setSelectedHubId(null);
+      setSelectedRoleContent(null);
+      setSelectedShippingModeId(null);
+      setSelectedUnitId(null);
+      setSelectedCategoryId(null);
+      setSelectedOfferId(null);
+      setSelectedCouponId(null);
+      setActiveMenuId('payment_records');
+    }
+  }, [viewingPaymentRecordId]);
+
   // STRICT RBAC & ROUTE GUARD:
   // If user is operating under the customer role, they cannot access the operations dashboard.
   // Immediately redirect back to the retail store (/)!
@@ -718,6 +771,7 @@ export default function DashboardPage({
     if (viewingGstId) return 'gst';
     if (viewingOfferId) return 'offers';
     if (viewingCouponId) return 'coupons';
+    if (viewingPaymentRecordId) return 'payment_records';
     if (dashboardTarget?.menuId && canAccessMenu(dashboardTarget.menuId, activeRole)) {
       return dashboardTarget.menuId;
     }
@@ -761,7 +815,7 @@ export default function DashboardPage({
   // Keep the hash in sync with the active menu so the address bar always shows
   // a shareable link for the current page (normalizes legacy "#dashboard").
   useEffect(() => {
-    if (selectedUserId || selectedHubId || selectedRoleContent || selectedShippingModeId || selectedUnitId || selectedCategoryId || selectedProductId || selectedOrderId || selectedReturnId || selectedCommissionId || selectedGstId || selectedOfferId || selectedCouponId) return;
+    if (selectedUserId || selectedHubId || selectedRoleContent || selectedShippingModeId || selectedUnitId || selectedCategoryId || selectedProductId || selectedOrderId || selectedReturnId || selectedCommissionId || selectedGstId || selectedOfferId || selectedCouponId || selectedPaymentRecordId) return;
     if (!activeMenuId) return;
     if (viewingMenuId && viewingMenuId !== activeMenuId && canAccessMenu(viewingMenuId, activeRole)) {
       return;
@@ -786,6 +840,7 @@ export default function DashboardPage({
     selectedGstId,
     selectedOfferId,
     selectedCouponId,
+    selectedPaymentRecordId,
     onNavigate,
   ]);
 
@@ -3054,6 +3109,69 @@ export default function DashboardPage({
           !selectedOrderId &&
           !selectedReturnId &&
           activeMenuId === 'order_wallet_settings' && <OrderWalletSettingsPage />}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedProductId &&
+          !selectedOrderId &&
+          !selectedReturnId &&
+          (activeMenuId === 'payments_to_pay' || activeMenuId === 'payments_to_receive') && (
+            <AdminPaymentsPage
+              direction={activeMenuId === 'payments_to_receive' ? 'to_receive' : 'to_pay'}
+              onOpenOrder={(oId) => {
+                setSelectedOrderId(oId);
+                onNavigate?.(`admin-order/${oId}`);
+              }}
+            />
+          )}
+
+        {/* ======================================================== */}
+        {/* CONTENT VIEW: PAYMENTS - RECORDS (PASSBOOK)               */}
+        {/* Dr / Cr ledger of the whole system with filters & export  */}
+        {/* ======================================================== */}
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedProductId &&
+          !selectedOrderId &&
+          !selectedReturnId &&
+          !selectedPaymentRecordId &&
+          activeMenuId === 'payment_records' && (
+            <AdminPaymentRecordsPage
+              onOpenRecord={(id, mode = 'view') => {
+                setPaymentRecordInitialMode(mode);
+                setSelectedPaymentRecordId(id);
+                onNavigate?.(`payment-record/${id}`);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedProductId &&
+          !selectedOrderId &&
+          !selectedReturnId &&
+          selectedPaymentRecordId && (
+            <PaymentRecordFormPage
+              recordId={selectedPaymentRecordId}
+              initialMode={selectedPaymentRecordId === 'new' ? 'add' : paymentRecordInitialMode}
+              onBack={() => {
+                setSelectedPaymentRecordId(null);
+                onNavigate?.('dashboard/payment_records', true);
+              }}
+            />
+          )}
 
         {!selectedUserId &&
           !selectedRoleContent &&

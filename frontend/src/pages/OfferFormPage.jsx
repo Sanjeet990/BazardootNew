@@ -12,6 +12,7 @@ import {
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 import ConfirmDeleteModal from '../components/ConfirmDeleteModal';
+import AiAssistModal, { AiAssistButton } from '../components/AiAssistModal';
 
 export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }) {
   const isEdit = Boolean(offerId && offerId !== 'new');
@@ -22,6 +23,7 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
   const [deleting, setDeleting] = useState(false);
   const [modalAction, setModalAction] = useState(null); // 'delete' | 'invalidate'
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -168,6 +170,43 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
     } finally {
       setDeleting(false);
     }
+  };
+
+  const handleAiApply = (result) => {
+    if (result && typeof result === 'object' && result.description) {
+      setDescription(String(result.description));
+      toast.success('AI offer description applied. Review before saving.');
+    }
+  };
+
+  const aiFields = [
+    {
+      key: 'notes',
+      label: 'Offer notes / audience',
+      type: 'textarea',
+      rows: 3,
+      defaultValue: '',
+      placeholder: 'e.g. Festive sale for all sellers in Maharashtra, first-time buyers, free delivery above ₹499.',
+    },
+    {
+      key: 'tone',
+      label: 'Tone',
+      type: 'select',
+      options: ['Professional', 'Friendly', 'Urgent', 'Premium'],
+      defaultValue: 'Friendly',
+    },
+  ];
+
+  const aiContext = {
+    name,
+    discountType,
+    discountValue,
+    scope,
+    state,
+    district,
+    startDate,
+    endDate,
+    currentDescription: description,
   };
 
   if (loading) {
@@ -317,9 +356,12 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Description
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Description
+                </label>
+                <AiAssistButton compact label="AI write" onClick={() => setAiOpen(true)} />
+              </div>
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -515,6 +557,17 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
         </form>
       )}
 
+      <AiAssistModal
+        isOpen={aiOpen}
+        onClose={() => setAiOpen(false)}
+        taskId="offer_description"
+        title="AI Offer Description"
+        description="Write a short, accurate offer description using the discount and validity already filled in."
+        fields={aiFields}
+        context={aiContext}
+        onApply={handleAiApply}
+        applyLabel="Use this description"
+      />
       <ConfirmDeleteModal
         isOpen={deleteModalOpen}
         title={modalAction === 'invalidate' ? 'Invalidate Offer' : 'Delete Offer'}

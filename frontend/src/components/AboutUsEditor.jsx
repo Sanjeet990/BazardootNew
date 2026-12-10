@@ -4,6 +4,7 @@ import 'react-quill-new/dist/quill.snow.css';
 import { FileText, Save, RefreshCw, HelpCircle, Eye } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
+import AiAssistModal, { AiAssistButton } from './AiAssistModal';
 
 const quillModules = {
   toolbar: [
@@ -74,6 +75,7 @@ export default function AboutUsEditor({ pageKey = 'aboutUs' }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
 
   // Fetch current page content whenever pageKey changes
   useEffect(() => {
@@ -125,6 +127,62 @@ export default function AboutUsEditor({ pageKey = 'aboutUs' }) {
     }
   };
 
+  const handleAiApply = (result) => {
+    if (!result || typeof result !== 'object') return;
+    if (result.title && (!title.trim() || title === config.defaultTitle)) {
+      setTitle(String(result.title).slice(0, 160));
+    }
+    if (result.content) {
+      setContent(String(result.content));
+      setPreviewMode(false);
+    }
+    toast.success('AI draft added to the editor. Review, refine and save when ready.');
+  };
+
+  const isPolicy = pageKey !== 'aboutUs';
+
+  const aiFields = [
+    {
+      key: 'brief',
+      label: isPolicy ? 'What should this policy cover?' : 'What should this page say?',
+      type: 'textarea',
+      rows: 4,
+      defaultValue: '',
+      placeholder: isPolicy
+        ? 'e.g. 7-day returns for unused items, pickup by our delivery partner, non-returnable categories, refund timeline.'
+        : 'e.g. Our mission, the seller and franchise network, serviceable states and customer promise.',
+      required: true,
+    },
+    {
+      key: 'mode',
+      label: 'Mode',
+      type: 'select',
+      options: ['Draft new content', 'Rewrite existing content'],
+      defaultValue: content ? 'Rewrite existing content' : 'Draft new content',
+    },
+    {
+      key: 'tone',
+      label: 'Tone',
+      type: 'select',
+      options: ['Professional', 'Friendly', 'Formal & legal', 'Warm'],
+      defaultValue: isPolicy ? 'Formal & legal' : 'Warm',
+    },
+    {
+      key: 'length',
+      label: 'Length',
+      type: 'select',
+      options: ['Concise (350-500 words)', 'Standard (500-700 words)', 'Detailed (700-900 words)'],
+      defaultValue: isPolicy ? 'Standard (500-700 words)' : 'Concise (350-500 words)',
+    },
+  ];
+
+  const aiContext = {
+    pageTitle: title,
+    pageType: config.label,
+    currentContent: content,
+    isPolicy,
+  };
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center p-12 space-y-3 text-slate-400">
@@ -164,6 +222,7 @@ export default function AboutUsEditor({ pageKey = 'aboutUs' }) {
           </div>
 
           <div className="flex items-center space-x-2">
+            <AiAssistButton compact label="AI Draft" onClick={() => setAiOpen(true)} />
             <button
               type="button"
               onClick={() => setPreviewMode(!previewMode)}
@@ -240,6 +299,27 @@ export default function AboutUsEditor({ pageKey = 'aboutUs' }) {
           )}
         </button>
       </div>
+
+      <AiAssistModal
+        isOpen={aiOpen}
+        onClose={() => setAiOpen(false)}
+        taskId={isPolicy ? 'policy_content' : 'page_content'}
+        title={`AI Draft — ${config.label}`}
+        description={
+          isPolicy
+            ? 'Draft a structured policy from a short brief. Grounded in Indian ecommerce practice, ready for your review.'
+            : 'Draft this page from a short brief, or rewrite the existing content.'
+        }
+        fields={aiFields}
+        context={aiContext}
+        onApply={handleAiApply}
+        applyLabel="Insert into editor"
+        footerNote={
+          isPolicy
+            ? 'AI policy drafts are a starting point, not legal advice. Verify every clause and placeholder before publishing.'
+            : 'Generated with the Text AI model configured in Dashboard → AI Configuration.'
+        }
+      />
     </div>
   );
 }

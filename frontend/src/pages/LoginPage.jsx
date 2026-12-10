@@ -28,10 +28,31 @@ import { useAuth } from '../atoms/authAtom';
 import { setPageMeta } from '../utils/seo';
 import { signInWithGooglePopup, isFirebaseConfigured } from '../config/firebase';
 import { toast } from 'react-toastify';
+import apiClient from '../utils/apiClient';
 import RoleSelectorModal from '../components/RoleSelectorModal';
 
 export default function LoginPage({ onBackToHome, onLoginSuccess, onNavigate }) {
   const { user, activeRole, switchRole, loginWithPassword, sendOtp, verifyOtp, loginWithGoogle, logout } = useAuth();
+  const [walletEnabled, setWalletEnabled] = useState(false);
+
+  useEffect(() => {
+    if (!user?._id) {
+      setWalletEnabled(false);
+      return;
+    }
+    let mounted = true;
+    apiClient
+      .get('/api/wallet/me', { params: { limit: 1 } })
+      .then((res) => {
+        if (mounted) setWalletEnabled(Boolean(res.data?.data?.walletEnabled));
+      })
+      .catch(() => {
+        if (mounted) setWalletEnabled(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [user?._id]);
 
   // Mode: 'password' or 'otp'
   const [loginMode, setLoginMode] = useState('password');
@@ -336,26 +357,28 @@ export default function LoginPage({ onBackToHome, onLoginSuccess, onNavigate }) 
             </div>
           </button>
 
-          <button
-            type="button"
-            onClick={() => (onNavigate ? onNavigate('my-wallet') : null)}
-            className="group text-left bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm p-5 hover:border-sky-400 dark:hover:border-sky-700 transition-all"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start space-x-3.5">
-                <div className="w-11 h-11 rounded-2xl bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
-                  <Wallet className="w-5 h-5" />
+          {walletEnabled && (
+            <button
+              type="button"
+              onClick={() => (onNavigate ? onNavigate('my-wallet') : null)}
+              className="group text-left bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm p-5 hover:border-sky-400 dark:hover:border-sky-700 transition-all"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start space-x-3.5">
+                  <div className="w-11 h-11 rounded-2xl bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
+                    <Wallet className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">My Wallet</h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                      Check wallet balance, add money, and view transactions.
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">My Wallet</h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                    Check wallet balance, add money, and view transactions.
-                  </p>
-                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-sky-500 mt-1 shrink-0 transition-colors" />
               </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-sky-500 mt-1 shrink-0 transition-colors" />
-            </div>
-          </button>
+            </button>
+          )}
 
           <button
             type="button"

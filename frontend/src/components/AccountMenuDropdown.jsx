@@ -13,6 +13,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useTheme } from '../atoms/themeAtom';
+import apiClient from '../utils/apiClient';
 
 export default function AccountMenuDropdown({
   user,
@@ -23,7 +24,34 @@ export default function AccountMenuDropdown({
   className = '',
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [walletEnabled, setWalletEnabled] = useState(false);
+  const [walletBalance, setWalletBalance] = useState(0);
   const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (!user?._id) {
+      setWalletEnabled(false);
+      setWalletBalance(0);
+      return;
+    }
+    let mounted = true;
+    apiClient
+      .get('/api/wallet/me', { params: { limit: 1 } })
+      .then((res) => {
+        if (!mounted) return;
+        setWalletEnabled(Boolean(res.data?.data?.walletEnabled));
+        setWalletBalance(Number(res.data?.data?.walletBalance || 0));
+      })
+      .catch(() => {
+        if (mounted) {
+          setWalletEnabled(false);
+          setWalletBalance(0);
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [user?._id, isOpen]);
   const { theme, setTheme } = useTheme();
 
   useEffect(() => {
@@ -130,14 +158,19 @@ export default function AccountMenuDropdown({
               <span>My Orders</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => go('my-wallet')}
-              className="w-full flex items-center space-x-2.5 p-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              <Wallet className="w-4 h-4 text-amber-500" />
-              <span>My Wallet</span>
-            </button>
+            {walletEnabled && (
+              <button
+                type="button"
+                onClick={() => go('my-wallet')}
+                className="w-full flex items-center space-x-2.5 p-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <Wallet className="w-4 h-4 text-amber-500" />
+                <span>My Wallet</span>
+                <span className="ml-auto px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 text-[11px] font-extrabold tabular-nums">
+                  ₹{walletBalance.toFixed(2)}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"

@@ -12,6 +12,8 @@ import {
   ShieldCheck,
   Info,
   ChevronDown,
+  RefreshCw,
+  Server,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
@@ -26,6 +28,19 @@ const PROVIDER_DEFAULTS = {
     label: 'OpenAI-compatible',
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-image-1',
+  },
+};
+
+const TEXT_PROVIDER_DEFAULTS = {
+  openai: {
+    label: 'OpenAI-compatible',
+    baseUrl: 'https://api.openai.com/v1',
+    timeoutSeconds: 60,
+  },
+  ollama: {
+    label: 'Ollama (local / self-hosted)',
+    baseUrl: 'http://127.0.0.1:11434',
+    timeoutSeconds: 180,
   },
 };
 
@@ -118,16 +133,19 @@ export default function AiConfigPage() {
   // Text AI form
   const [textForm, setTextForm] = useState({
     enabled: false,
-    baseUrl: 'https://api.openai.com/v1',
+    provider: 'openai',
+    baseUrl: TEXT_PROVIDER_DEFAULTS.openai.baseUrl,
     apiKey: '',
-    modelsInput: '',
+    models: [],
     defaultModel: '',
     requestHeaders: [],
-    timeoutSeconds: 60,
+    timeoutSeconds: TEXT_PROVIDER_DEFAULTS.openai.timeoutSeconds,
     hasApiKey: false,
     clearApiKey: false,
   });
-  const [availableModels, setAvailableModels] = useState([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState('');
+  const [autoFetchSignature, setAutoFetchSignature] = useState('');
 
   const loadConfig = useCallback(async () => {
     setLoading(true);
@@ -152,16 +170,18 @@ export default function AiConfigPage() {
 
       setTextForm({
         enabled: Boolean(text.enabled),
-        baseUrl: text.baseUrl || 'https://api.openai.com/v1',
+        provider: text.provider === 'ollama' ? 'ollama' : 'openai',
+        baseUrl: text.baseUrl || TEXT_PROVIDER_DEFAULTS.openai.baseUrl,
         apiKey: '',
-        modelsInput: (text.models || []).join(', '),
+        models: text.models || [],
         defaultModel: text.defaultModel || '',
         requestHeaders: text.requestHeaders || [],
         timeoutSeconds: Math.round((text.timeoutMs || 60000) / 1000),
         hasApiKey: Boolean(text.hasApiKey),
         clearApiKey: false,
       });
-      setAvailableModels(text.models || []);
+      setModelsError('');
+      setAutoFetchSignature('');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to load AI configuration.');
     } finally {
@@ -173,14 +193,110 @@ export default function AiConfigPage() {
     loadConfig();
   }, [loadConfig]);
 
-  const parsedTextModels = [
-    ...new Set(
-      textForm.modelsInput
-        .split(',')
-        .map((m) => m.trim())
-        .filter(Boolean)
-    ),
-  ];
+  const changeTextProvider = (provider) => {
+    const nextProvider = provider === 'ollama' ? 'ollama' : 'openai';
+    const defaults = TEXT_PROVIDER_DEFAULTS[nextProvider];
+    setTextForm((prev) => ({
+      ...prev,
+      provider: nextProvider,
+      baseUrl: defaults.baseUrl,
+      timeoutSeconds: defaults.timeoutSeconds,
+      models: [],
+      defaultModel: '',
+    }));
+    setModelsError('');
+    setAutoFetchSignature('');
+  };
+
+  const fetchTextModels = useCallback(
+    async ({ silent = false } = {}) => {
+      const url = String(textForm.baseUrl || '').trim();
+      if (!url) {
+        if (!silent) toast.warning('Enter the Base URL first.');
+        return;
+      }
+      if (textForm.provider === 'openai' && !String(textForm.apiKey || '').trim() && !textForm.hasApiKey) {
+        if (!silent) toast.warning('Add the API key before fetching models.');
+        return;
+      }
+
+      setModelsLoading(true);
+      setModelsError('');
+      try {
+        const res = await apiClient.post(
+          '/api/ai-config/test/text',
+          {
+            provider: textForm.provider,
+            baseUrl: url,
+            apiKey: textForm.apiKey || undefined,
+            requestHeaders: textForm.requestHeaders,
+            timeoutMs: 30000,
+          },
+          { timeout: 45000 }
+        );
+        const models = res.data?.data?.models || [];
+        setTextForm((prev) => ({
+          ...prev,
+          models,
+          defaultModel: models.includes(prev.defaultModel) ? prev.defaultModel : models[0] || '',
+        }));
+        if (!silent) {
+          toast.success(
+            models.length
+              ? `${models.length} model(s) loaded. Pick one below.`
+              : 'Connected, but no models were returned.'
+          );
+        }
+        if (!models.length) {
+          setModelsError(
+            textForm.provider === 'ollama'
+              ? 'Connected to Ollama, but no models are installed. Run "ollama pull <model>" and refresh.'
+              : 'Connected, but the provider returned no models.'
+          );
+        }
+      } catch (err) {
+        const msg = err.response?.data?.message || 'Failed to fetch models from the provider.';
+        setModelsError(msg);
+        if (!silent) toast.error(msg);
+      } finally {
+        setModelsLoading(false);
+      }
+    },
+    [
+      textForm.provider,
+      textForm.baseUrl,
+      textForm.apiKey,
+      textForm.hasApiKey,
+      textForm.requestHeaders,
+    ]
+  );
+
+  useEffect(() => {
+    if (loading || tab !== 'text') return undefined;
+    const url = String(textForm.baseUrl || '').trim();
+    if (!url) return undefined;
+    if (textForm.provider === 'openai' && !textForm.hasApiKey && !String(textForm.apiKey || '').trim()) {
+      return undefined;
+    }
+
+    const signature = `${textForm.provider}|${url}`;
+    if (autoFetchSignature === signature) return undefined;
+
+    const timer = setTimeout(() => {
+      setAutoFetchSignature(signature);
+      fetchTextModels({ silent: true });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [
+    loading,
+    tab,
+    textForm.provider,
+    textForm.baseUrl,
+    textForm.hasApiKey,
+    textForm.apiKey,
+    autoFetchSignature,
+    fetchTextModels,
+  ]);
 
   const changeImageProvider = (provider) => {
     const defaults = PROVIDER_DEFAULTS[provider] || PROVIDER_DEFAULTS.gemini;
@@ -245,13 +361,26 @@ export default function AiConfigPage() {
   };
 
   const saveText = async () => {
+    const models = [...new Set(textForm.models.map((m) => String(m || '').trim()).filter(Boolean))];
+    const hasKey = Boolean(textForm.hasApiKey) || Boolean(String(textForm.apiKey || '').trim());
+
+    if (textForm.enabled && textForm.provider === 'openai' && !hasKey) {
+      toast.warning('Add the API key before enabling Text AI.');
+      return;
+    }
+    if (textForm.enabled && !textForm.defaultModel) {
+      toast.warning('Fetch the model list and select a default model before enabling Text AI.');
+      return;
+    }
+
     setSavingSection('text');
     try {
       const res = await apiClient.put('/api/ai-config/text', {
         enabled: textForm.enabled,
+        provider: textForm.provider,
         baseUrl: textForm.baseUrl,
         apiKey: textForm.apiKey,
-        models: parsedTextModels,
+        models,
         defaultModel: textForm.defaultModel,
         requestHeaders: textForm.requestHeaders,
         timeoutMs: Math.round(Number(textForm.timeoutSeconds || 60) * 1000),
@@ -261,13 +390,13 @@ export default function AiConfigPage() {
       if (text) {
         setTextForm((prev) => ({
           ...prev,
+          provider: text.provider === 'ollama' ? 'ollama' : 'openai',
           apiKey: '',
           hasApiKey: Boolean(text.hasApiKey),
           clearApiKey: false,
-          modelsInput: (text.models || []).join(', '),
+          models: text.models || [],
           defaultModel: text.defaultModel || '',
         }));
-        setAvailableModels(text.models || []);
       }
       toast.success(res.data?.message || 'Text AI configuration saved.');
     } catch (err) {
@@ -279,23 +408,8 @@ export default function AiConfigPage() {
 
   const testText = async () => {
     setTestingSection('text');
-    try {
-      const res = await apiClient.post('/api/ai-config/test/text', {
-        baseUrl: textForm.baseUrl,
-        apiKey: textForm.apiKey || undefined,
-        requestHeaders: textForm.requestHeaders,
-        timeoutMs: Math.round(Number(textForm.timeoutSeconds || 60) * 1000),
-      });
-      const models = res.data?.data?.models || [];
-      if (models.length > 0) {
-        setAvailableModels(models);
-      }
-      toast.success(res.data?.message || 'Connection successful.');
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Text AI connection test failed.');
-    } finally {
-      setTestingSection(null);
-    }
+    await fetchTextModels({ silent: false });
+    setTestingSection(null);
   };
 
   if (loading) {
@@ -316,8 +430,8 @@ export default function AiConfigPage() {
           <span>AI Configuration</span>
         </h2>
         <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          Connect an image model for gallery enhancement and an OpenAI-compatible text model for AI assisted admin
-          tools.
+          Connect an image model for gallery enhancement and a text model (Ollama or OpenAI-compatible) to power
+          AI-assisted product, page and policy writing.
         </p>
       </div>
 
@@ -540,10 +654,10 @@ export default function AiConfigPage() {
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center space-x-1.5">
                   <Bot className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                  <span>Text AI (OpenAI-compatible)</span>
+                  <span>Text AI</span>
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Works with OpenAI, OpenRouter, Groq, Ollama, LM Studio or any compatible gateway.
+                  Works with Ollama or any OpenAI-compatible gateway (OpenAI, OpenRouter, Groq, LM Studio…).
                 </p>
               </div>
               <label className="inline-flex items-center space-x-2 cursor-pointer shrink-0">
@@ -560,22 +674,64 @@ export default function AiConfigPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5 sm:col-span-2">
-                <label className={labelClass}>Base URL</label>
+              <div className="space-y-1.5">
+                <label className={labelClass}>Provider</label>
+                <div className="relative">
+                  <select
+                    value={textForm.provider}
+                    onChange={(e) => changeTextProvider(e.target.value)}
+                    className={`${inputClass} appearance-none pr-9`}
+                  >
+                    <option value="openai">OpenAI-compatible gateway</option>
+                    <option value="ollama">Ollama (local / self-hosted)</option>
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className={labelClass}>Timeout (seconds)</label>
                 <input
-                  type="url"
-                  value={textForm.baseUrl}
-                  onChange={(e) => setTextForm((prev) => ({ ...prev, baseUrl: e.target.value }))}
-                  placeholder="https://api.openai.com/v1"
+                  type="number"
+                  min={5}
+                  max={300}
+                  value={textForm.timeoutSeconds}
+                  onChange={(e) => setTextForm((prev) => ({ ...prev, timeoutSeconds: e.target.value }))}
                   className={inputClass}
                 />
                 <p className="text-[10px] text-slate-400 dark:text-slate-500">
-                  The app calls <code>{textForm.baseUrl?.replace(/\/+$/, '')}/chat/completions</code>
+                  Local models can take a minute or more per request. 120–300s is usually safe.
                 </p>
               </div>
 
               <div className="space-y-1.5 sm:col-span-2">
-                <label className={labelClass}>API Key</label>
+                <label className={labelClass}>Endpoint / Base URL</label>
+                <input
+                  type="url"
+                  value={textForm.baseUrl}
+                  onChange={(e) => setTextForm((prev) => ({ ...prev, baseUrl: e.target.value }))}
+                  placeholder={TEXT_PROVIDER_DEFAULTS[textForm.provider].baseUrl}
+                  className={inputClass}
+                />
+                <p className="text-[10px] text-slate-400 dark:text-slate-500 break-all">
+                  {textForm.provider === 'ollama' ? (
+                    <>
+                      Models come from <code>{textForm.baseUrl?.replace(/\/+$/, '')}/api/tags</code> and chat runs on{' '}
+                      <code>{textForm.baseUrl?.replace(/\/+$/, '')}/api/chat</code>.
+                    </>
+                  ) : (
+                    <>
+                      The app calls <code>{textForm.baseUrl?.replace(/\/+$/, '')}/models</code> and{' '}
+                      <code>{textForm.baseUrl?.replace(/\/+$/, '')}/chat/completions</code>.
+                    </>
+                  )}
+                </p>
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <label className={labelClass}>
+                  API Key {textForm.provider === 'ollama' && <span className="font-medium text-slate-400">(optional)</span>}
+                </label>
                 <div className="relative">
                   <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
@@ -585,6 +741,8 @@ export default function AiConfigPage() {
                     placeholder={
                       textForm.hasApiKey
                         ? '•••••••••••• (saved — leave blank to keep)'
+                        : textForm.provider === 'ollama'
+                        ? 'Not required for a local Ollama server'
                         : 'Enter the API key (sk-…)'
                     }
                     autoComplete="new-password"
@@ -607,60 +765,61 @@ export default function AiConfigPage() {
               </div>
 
               <div className="space-y-1.5 sm:col-span-2">
-                <label className={labelClass}>Models</label>
-                <input
-                  type="text"
-                  value={textForm.modelsInput}
-                  onChange={(e) => setTextForm((prev) => ({ ...prev, modelsInput: e.target.value }))}
-                  placeholder="gpt-4o-mini, gpt-4.1, llama-3.3-70b"
-                  className={inputClass}
-                />
-                <p className="text-[10px] text-slate-400 dark:text-slate-500">
-                  Comma separated. Use “Test connection” to fetch the provider’s catalogue.
-                </p>
-                {parsedTextModels.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {parsedTextModels.slice(0, 12).map((model) => (
-                      <span
-                        key={model}
-                        className="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 text-[10px] font-semibold font-mono"
-                      >
-                        {model}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
+                <div className="flex items-center justify-between gap-3">
+                  <label className={labelClass}>Model</label>
+                  <button
+                    type="button"
+                    onClick={() => fetchTextModels()}
+                    disabled={modelsLoading || savingSection === 'text'}
+                    className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 text-[11px] font-bold hover:bg-sky-100 dark:hover:bg-sky-900/60 transition-colors disabled:opacity-50"
+                  >
+                    {modelsLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    )}
+                    <span>{modelsLoading ? 'Fetching…' : 'Fetch models'}</span>
+                  </button>
+                </div>
 
-              <div className="space-y-1.5">
-                <label className={labelClass}>Default model</label>
-                <div className="relative">
-                  <select
+                {textForm.models.length > 0 ? (
+                  <div className="relative">
+                    <select
+                      value={textForm.defaultModel}
+                      onChange={(e) => setTextForm((prev) => ({ ...prev, defaultModel: e.target.value }))}
+                      className={`${inputClass} appearance-none pr-9`}
+                    >
+                      <option value="">Select a model</option>
+                      {textForm.models.map((model) => (
+                        <option key={model} value={model}>
+                          {model}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
+                ) : (
+                  <input
+                    type="text"
                     value={textForm.defaultModel}
                     onChange={(e) => setTextForm((prev) => ({ ...prev, defaultModel: e.target.value }))}
-                    className={`${inputClass} appearance-none pr-9`}
-                  >
-                    <option value="">Select a default model</option>
-                    {[...new Set([...parsedTextModels, ...availableModels])].map((model) => (
-                      <option key={model} value={model}>
-                        {model}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                </div>
-              </div>
+                    placeholder={textForm.provider === 'ollama' ? 'e.g. llama3.2' : 'e.g. gpt-4o-mini'}
+                    className={inputClass}
+                  />
+                )}
 
-              <div className="space-y-1.5">
-                <label className={labelClass}>Timeout (seconds)</label>
-                <input
-                  type="number"
-                  min={5}
-                  max={300}
-                  value={textForm.timeoutSeconds}
-                  onChange={(e) => setTextForm((prev) => ({ ...prev, timeoutSeconds: e.target.value }))}
-                  className={inputClass}
-                />
+                <p className="text-[10px] text-slate-400 dark:text-slate-500">
+                  {textForm.models.length > 0
+                    ? `${textForm.models.length} model(s) available. Pick one — every AI assist feature uses it.`
+                    : 'Click “Fetch models” to load the catalogue, or type a model name manually.'}
+                </p>
+
+                {modelsError && (
+                  <div className="flex items-start space-x-1.5 pt-1">
+                    <Info className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
+                    <p className="text-[10px] text-rose-600 dark:text-rose-400 leading-snug">{modelsError}</p>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-2 sm:col-span-2">
@@ -672,21 +831,40 @@ export default function AiConfigPage() {
                 />
               </div>
             </div>
+
+            {textForm.provider === 'ollama' && (
+              <div className="flex items-start space-x-2 p-3 rounded-xl bg-violet-50 dark:bg-violet-950/30 border border-violet-100 dark:border-violet-900/50">
+                <Server className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0 mt-0.5" />
+                <div className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
+                  <p className="font-bold text-violet-700 dark:text-violet-300">Ollama quick setup</p>
+                  <p>
+                    Start Ollama on the machine that runs the backend, then pull a model:{' '}
+                    <code className="font-mono">ollama pull llama3.2</code>.
+                  </p>
+                  <p>
+                    If the backend runs inside Docker, point the URL at{' '}
+                    <code className="font-mono">http://host.docker.internal:11434</code> instead of{' '}
+                    <code className="font-mono">127.0.0.1</code>.
+                  </p>
+                  <p>Models are fetched automatically when the endpoint changes, then cached in this form.</p>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="p-4 sm:p-5 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-end gap-2">
             <button
               type="button"
               onClick={testText}
-              disabled={testingSection === 'text' || savingSection === 'text'}
+              disabled={testingSection === 'text' || savingSection === 'text' || modelsLoading}
               className="inline-flex items-center justify-center space-x-1.5 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
             >
-              {testingSection === 'text' ? (
+              {testingSection === 'text' || modelsLoading ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <PlugZap className="w-4 h-4" />
               )}
-              <span>{testingSection === 'text' ? 'Testing…' : 'Test connection'}</span>
+              <span>{testingSection === 'text' || modelsLoading ? 'Testing…' : 'Test connection'}</span>
             </button>
             <button
               type="button"
