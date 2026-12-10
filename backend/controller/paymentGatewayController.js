@@ -1,27 +1,53 @@
 const fs = require('fs');
 const path = require('path');
 const PaymentGatewayConfig = require('../models/PaymentGatewayConfig');
+const SiteSetting = require('../models/SiteSetting');
 const { discoverGateways, getGatewayById, resolveLogoPath } = require('../paymentgateways');
+const { getGlobalWalletEnabled, isWalletEnabledForUser } = require('../utils/walletHelper');
 
 /**
  * PUBLIC / STOREFRONT: GET /api/payment-gateways/active
  * Returns enabled payment gateways (never exposes secrets).
+ * Resolves per-user wallet override over global wallet setting.
  */
 exports.getActiveGateways = async (req, res) => {
   try {
-    const discovered = discoverGateways();
-    const configs = await PaymentGatewayConfig.find({ isEnabled: true }).lean();
+    const [discovered, configs, globalWalletEnabled] = await Promise.all([
+      Promise.resolve(discoverGateways()),
+      PaymentGatewayConfig.find({ isEnabled: true }).lean(),
+      getGlobalWalletEnabled(),
+    ]);
     const enabledMap = new Map(configs.map((c) => [c.gatewayId, c]));
 
     const activeList = discovered
-      .filter((g) => enabledMap.has(g.id))
-      .map((g) => ({
-        id: g.id,
-        name: g.meta.name,
-        description: g.meta.description,
-        type: g.meta.type || 'online',
-        logoUrl: g.logoUrl || null,
-      }));
+      .filter((g) => {
+        if (g.id === 'wallet') {
+          if (!req.user) return false;
+          return isWalletEnabledForUser(req.user, globalWalletEnabled);
+        }
+        return enabledMap.has(g.id);
+      })
+      .map((g) => {
+        const cfg = enabledMap.get(g.id)?.config || {};
+        return {
+          id: g.id,
+          name: g.meta.name,
+          description: g.meta.description,
+          type: g.meta.type || 'online',
+          logoUrl: g.logoUrl || null,
+          ...(g.id === 'cod'
+            ? {
+                limits: {
+                  minOrderAmount: Math.max(0, Number(cfg.minOrderAmount || 0)),
+                  maxOrderAmount: Math.max(0, Number(cfg.maxOrderAmount || 0)),
+                },
+              }
+            : {}),
+          ...(g.id === 'wallet'
+            ? { walletBalance: Math.round(Number(req.user?.walletBalance || 0) * 100) / 100 }
+            : {}),
+        };
+      });
 
     return res.status(200).json({ status: 'success', data: activeList });
   } catch (error) {
@@ -126,6 +152,12 @@ exports.updateGatewayConfig = async (req, res) => {
       },
       { upsert: true, new: true }
     );
+
+    if (gatewayId === 'wallet') {
+      const settings = (await SiteSetting.findOne()) || (await SiteSetting.create({}));
+      settings.walletEnabled = isEnabled;
+      await settings.save();
+    }
 
     return res.status(200).json({
       status: 'success',

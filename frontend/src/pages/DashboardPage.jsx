@@ -96,6 +96,7 @@ import ProductsPage from './ProductsPage';
 import ProductFormPage from './ProductFormPage';
 import ProductReviewsPage from './ProductReviewsPage';
 import PaymentGatewaysPage from './PaymentGatewaysPage';
+import OrderWalletSettingsPage from './OrderWalletSettingsPage';
 import AdminOrdersPage from './AdminOrdersPage';
 import AdminOrderDetailsPage from './AdminOrderDetailsPage';
 import AdminReturnsPage from './AdminReturnsPage';
@@ -366,6 +367,13 @@ const MENU_SCHEMA = [
         roles: ['super_admin', 'admin'],
         breadcrumb: ['Dashboard', 'Finance & Tax', 'Payment Gateways'],
       },
+      {
+        id: 'order_wallet_settings',
+        label: 'Wallet & Order Rules',
+        icon: Wallet,
+        roles: ['super_admin', 'admin'],
+        breadcrumb: ['Dashboard', 'Finance & Tax', 'Wallet & Order Rules'],
+      },
     ],
   },
   {
@@ -402,27 +410,6 @@ const MENU_SCHEMA = [
         icon: Building2,
         roles: ['super_admin', 'admin', 'spm', 'dpm', 'franchise'],
         breadcrumb: ['Dashboard', 'Governance & Regional', 'Regional Hubs'],
-      },
-    ],
-  },
-  {
-    category: 'Store & Logistics',
-    id: 'merchants',
-    roles: ['super_admin', 'admin', 'seller', 'warehouse_manager', 'delivery_partner'],
-    items: [
-      {
-        id: 'inventory',
-        label: 'Store Inventory',
-        icon: Store,
-        roles: ['super_admin', 'admin', 'seller', 'warehouse_manager'],
-        breadcrumb: ['Dashboard', 'Store & Logistics', 'Store Inventory'],
-      },
-      {
-        id: 'fulfillment',
-        label: 'Dispatch & Delivery',
-        icon: Package,
-        roles: ['super_admin', 'admin', 'seller', 'warehouse_manager', 'delivery_partner'],
-        breadcrumb: ['Dashboard', 'Store & Logistics', 'Dispatch & Delivery'],
       },
     ],
   },
@@ -3056,6 +3043,17 @@ export default function DashboardPage({
           !selectedOrderId &&
           !selectedReturnId &&
           activeMenuId === 'payment_gateways' && <PaymentGatewaysPage />}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedProductId &&
+          !selectedOrderId &&
+          !selectedReturnId &&
+          activeMenuId === 'order_wallet_settings' && <OrderWalletSettingsPage />}
 
         {!selectedUserId &&
           !selectedRoleContent &&

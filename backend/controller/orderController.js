@@ -4,8 +4,11 @@ const Product = require('../models/Product');
 const User = require('../models/User');
 const Coupon = require('../models/Coupon');
 const PaymentGatewayConfig = require('../models/PaymentGatewayConfig');
+const SiteSetting = require('../models/SiteSetting');
+const WalletTransaction = require('../models/WalletTransaction');
 const { getGatewayById } = require('../paymentgateways');
 const { sendNotification } = require('../utils/notificationService');
+const { getGlobalWalletEnabled, isWalletEnabledForUser } = require('../utils/walletHelper');
 const {
   getActiveFranchises,
   findFranchiseForPoint,
@@ -425,6 +428,8 @@ exports.checkoutPreview = async (req, res) => {
       0,
       Math.round((itemsSubtotal - couponResult.couponDiscount + customerShippingPayable) * 100) / 100
     );
+    const siteSetting = await SiteSetting.findOne().select('minOrderAmount').lean();
+    const minOrderAmount = Math.max(0, Number(siteSetting?.minOrderAmount || 0));
 
     return res.status(200).json({
       status: 'success',
@@ -433,6 +438,7 @@ exports.checkoutPreview = async (req, res) => {
         shippingModes: shipping.modes,
         selectedShippingMode: selectedMode,
         coupon: couponResult,
+        minOrderAmount,
         summary: {
           itemsSubtotal,
           offerDiscountTotal,
@@ -482,9 +488,18 @@ exports.createOrder = async (req, res) => {
     }
 
     const gwId = String(paymentMethod || '').trim().toLowerCase();
+    const isWallet = gwId === 'wallet';
     const gateway = getGatewayById(gwId);
-    const pgConfigDoc = await PaymentGatewayConfig.findOne({ gatewayId: gwId, isEnabled: true }).lean();
-    if (!gateway || !pgConfigDoc) {
+    const pgConfigDoc = await PaymentGatewayConfig.findOne({ gatewayId: gwId }).lean();
+    if (!gateway) {
+      return res.status(400).json({ status: 'error', message: 'Selected payment method is not available.' });
+    }
+    if (isWallet) {
+      const globalWalletEnabled = await getGlobalWalletEnabled();
+      if (!isWalletEnabledForUser(req.user, globalWalletEnabled)) {
+        return res.status(403).json({ status: 'error', message: 'Wallet payment is disabled for your account.' });
+      }
+    } else if (!pgConfigDoc || !pgConfigDoc.isEnabled) {
       return res.status(400).json({ status: 'error', message: 'Selected payment method is not available.' });
     }
 
@@ -532,6 +547,15 @@ exports.createOrder = async (req, res) => {
       Math.round((itemsSubtotal - couponResult.couponDiscount + customerShippingPayable) * 100) / 100
     );
 
+    const siteSetting = await SiteSetting.findOne().select('minOrderAmount').lean();
+    const minOrderAmount = Math.max(0, Number(siteSetting?.minOrderAmount || 0));
+    if (minOrderAmount > 0 && grandTotal < minOrderAmount) {
+      return res.status(400).json({
+        status: 'error',
+        message: `Minimum order amount is ₹${minOrderAmount}. Please add more items to place your order.`,
+      });
+    }
+
     const activeFranchises = await getActiveFranchises();
     const sellerFranchise = findFranchiseForPoint(
       seller.sellerStoreAddress?.latitude,
@@ -540,8 +564,24 @@ exports.createOrder = async (req, res) => {
     );
 
     const orderNumber = generateOrderNumber();
-
     const isCod = gwId === 'cod';
+    const isInstantPlace = isCod || isWallet;
+
+    let debitedUser = null;
+    if (isWallet && grandTotal > 0) {
+      debitedUser = await User.findOneAndUpdate(
+        { _id: req.user._id, walletBalance: { $gte: grandTotal } },
+        { $inc: { walletBalance: -grandTotal } },
+        { new: true }
+      ).select('walletBalance');
+      if (!debitedUser) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'Insufficient wallet balance. Please add balance to continue.',
+        });
+      }
+    }
+
     const order = await Order.create({
       orderNumber,
       userId: req.user._id,
@@ -568,12 +608,16 @@ exports.createOrder = async (req, res) => {
       gstTotal,
       grandTotal,
       paymentMethod: gwId,
-      paymentStatus: 'pending',
-      orderStatus: isCod ? 'placed' : 'payment_pending',
+      paymentStatus: isWallet ? 'paid' : 'pending',
+      orderStatus: isInstantPlace ? 'placed' : 'payment_pending',
       statusHistory: [
         {
-          status: isCod ? 'placed' : 'payment_pending',
-          note: isCod ? 'Order placed by customer' : 'Awaiting online payment',
+          status: isInstantPlace ? 'placed' : 'payment_pending',
+          note: isWallet
+            ? 'Paid via Bazardoot Wallet; order placed'
+            : isCod
+            ? 'Order placed by customer'
+            : 'Awaiting online payment',
           updatedBy: req.user._id,
           updatedByRole: 'customer',
           updatedAt: new Date(),
@@ -586,12 +630,15 @@ exports.createOrder = async (req, res) => {
       const originUrl = req.headers.origin || `${req.protocol}://${req.get('host')}`;
       paymentResult = await gateway.handler.initiatePayment({
         order,
-        user: req.user,
-        config: pgConfigDoc.config || {},
+        user: isWallet ? { ...req.user.toObject?.() || req.user, walletBalance: (debitedUser?.walletBalance ?? 0) + grandTotal } : req.user,
+        config: pgConfigDoc?.config || {},
         originUrl,
       });
     } catch (pgError) {
       await Order.findByIdAndDelete(order._id);
+      if (isWallet && debitedUser) {
+        await User.findByIdAndUpdate(req.user._id, { $inc: { walletBalance: grandTotal } });
+      }
       throw pgError;
     }
 
@@ -599,6 +646,22 @@ exports.createOrder = async (req, res) => {
     order.paymentSessionId = paymentResult.paymentSessionId || '';
     order.paymentDetails = paymentResult.raw || {};
     await order.save();
+
+    if (isWallet && grandTotal > 0) {
+      await WalletTransaction.create({
+        userId: req.user._id,
+        type: 'debit',
+        amount: grandTotal,
+        balanceAfter: Math.round(Number(debitedUser?.walletBalance ?? 0) * 100) / 100,
+        purpose: 'order_payment',
+        status: 'completed',
+        paymentMethod: 'wallet',
+        paymentGatewayOrderId: order.orderNumber,
+        orderId: order._id,
+        note: `Order payment for ${order.orderNumber}`,
+        createdBy: req.user._id,
+      });
+    }
 
     for (const item of resolvedItems) {
       if (item.variantId) {
@@ -614,14 +677,14 @@ exports.createOrder = async (req, res) => {
       }
     }
 
-    // Notify Seller & Franchise immediately for COD; online orders notify once payment is verified
-    if (isCod) {
+    // Notify Seller & Franchise immediately for COD / Wallet; online orders notify once payment is verified
+    if (isInstantPlace) {
       await notifyOrderRecipients(order, req.user);
     }
 
     return res.status(201).json({
       status: 'success',
-      message: isCod ? 'Order placed successfully.' : 'Order created. Complete payment to place order.',
+      message: isInstantPlace ? 'Order placed successfully.' : 'Order created. Complete payment to place order.',
       data: {
         order,
         payment: paymentResult,

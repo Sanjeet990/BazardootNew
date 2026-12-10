@@ -67,6 +67,7 @@ import StorefrontSellerPage from './pages/StorefrontSellerPage';
 import CartPage from './pages/CartPage';
 import CheckoutPage from './pages/CheckoutPage';
 import OrdersPage from './pages/OrdersPage';
+import MyWalletPage from './pages/MyWalletPage';
 import { setPageMeta } from './utils/seo';
 import apiClient from './utils/apiClient';
 import { ToastContainer, toast } from 'react-toastify';
@@ -217,6 +218,17 @@ function parseHash(hash) {
       hubId: null,
       shippingModeId: null,
       verifyOrderId: parts[1]?.split('?')[0] || '',
+    };
+  }
+  if (clean.startsWith('wallet-payment/')) {
+    return {
+      tab: 'my-wallet',
+      menuId: null,
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: null,
+      verifyWalletTxId: parts[1]?.split('?')[0] || '',
     };
   }
   if (clean.startsWith('seller/')) {
@@ -435,7 +447,7 @@ function AppContent() {
 
     // Dashboard detail sub-pages (users, hubs, roles, shipping modes) also get
     // their own deep links so they can be shared/bookmarked and survive reload.
-    const detailPrefixes = ['home?previewHomepage=', 'home?previewHeaderMenu=', 'user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/', 'units/', 'categories/', 'catalog/', 'search', 'products/', 'product/', 'seller/', 'checkout/', 'order-payment/', 'admin-order/', 'admin-return/', 'commission/', 'gst/', 'offer/', 'coupon/'];
+    const detailPrefixes = ['home?previewHomepage=', 'home?previewHeaderMenu=', 'user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/', 'units/', 'categories/', 'catalog/', 'search', 'products/', 'product/', 'seller/', 'checkout/', 'order-payment/', 'wallet-payment/', 'admin-order/', 'admin-return/', 'commission/', 'gst/', 'offer/', 'coupon/'];
     if (typeof tab === 'string' && detailPrefixes.some((prefix) => tab.startsWith(prefix))) {
       const nextInfo = parseHash(`#${tab}`);
       setRouteInfo(nextInfo);
@@ -1101,6 +1113,11 @@ function AppContent() {
         ) : activeTab === 'orders' ? (
           <OrdersPage
             verifyOrderId={routeInfo.verifyOrderId || ''}
+            onBackToStore={() => navigateTo('home')}
+          />
+        ) : activeTab === 'my-wallet' ? (
+          <MyWalletPage
+            verifyTxId={routeInfo.verifyWalletTxId || ''}
             onBackToStore={() => navigateTo('home')}
           />
         ) : activeTab === 'seller-store' ? (

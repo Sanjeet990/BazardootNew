@@ -187,6 +187,7 @@ function startWorker() {
   const returnRoute = require('./route/returnRoute');
   const homepageRoute = require('./route/homepageRoute');
   const headerMenuRoute = require('./route/headerMenuRoute');
+  const walletRoute = require('./route/walletRoute');
 
   app.use('/api/health', healthRoute);
   app.use('/api/auth', authRoute);
@@ -215,6 +216,7 @@ function startWorker() {
   app.use('/api/returns', returnRoute);
   app.use('/api/homepages', homepageRoute);
   app.use('/api/header-menus', headerMenuRoute);
+  app.use('/api/wallet', walletRoute);
 
   // Root API route
   app.get('/api', (req, res) => {

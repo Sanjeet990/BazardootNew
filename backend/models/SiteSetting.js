@@ -85,6 +85,15 @@ const SiteSettingSchema = new mongoose.Schema(
       type: [FooterColumnSchema],
       default: [],
     },
+    walletEnabled: {
+      type: Boolean,
+      default: true,
+    },
+    minOrderAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
   },
   {
     timestamps: true,

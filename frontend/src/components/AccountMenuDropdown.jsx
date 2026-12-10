@@ -10,6 +10,7 @@ import {
   Sun,
   Ticket,
   User,
+  Wallet,
 } from 'lucide-react';
 import { useTheme } from '../atoms/themeAtom';
 
@@ -127,6 +128,15 @@ export default function AccountMenuDropdown({
             >
               <Package className="w-4 h-4 text-sky-500" />
               <span>My Orders</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => go('my-wallet')}
+              className="w-full flex items-center space-x-2.5 p-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <Wallet className="w-4 h-4 text-amber-500" />
+              <span>My Wallet</span>
             </button>
 
             <button

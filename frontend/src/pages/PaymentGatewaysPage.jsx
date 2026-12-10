@@ -120,6 +120,11 @@ export default function PaymentGatewaysPage() {
               </div>
 
               {/* Dynamic Fields from gateway JSON */}
+              {gw.id === 'wallet' && (
+                <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                  <strong>Global Wallet Setting:</strong> Controls whether Bazardoot Wallet is enabled by default for all users. Per-user wallet overrides set in <strong>User Management</strong> take precedence over this global setting.
+                </div>
+              )}
               <div className="space-y-3">
                 {(gw.fields || []).map((field) => (
                   <div key={field.key}>

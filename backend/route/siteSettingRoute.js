@@ -49,4 +49,11 @@ router.put(
   siteSettingController.updateFooterColumns
 );
 
+router.put(
+  '/order-rules',
+  protect,
+  restrictTo('super_admin', 'admin'),
+  siteSettingController.updateOrderRules
+);
+
 module.exports = router;

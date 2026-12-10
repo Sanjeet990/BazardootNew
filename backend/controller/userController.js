@@ -1003,6 +1003,75 @@ async function updateFranchiseArea(req, res) {
   }
 }
 
+/**
+ * @desc    Update per-user wallet settings (override global enable/disable & optional balance adjustment)
+ * @route   PATCH /api/users/:id/wallet
+ * @access  Private (Super Admin, Admin)
+ */
+async function updateUserWalletSettings(req, res) {
+  try {
+    const { id } = req.params;
+    const { walletEnabled, adjustAmount, note } = req.body || {};
+
+    const user = await User.findById(id);
+    if (!user) {
+      return res.status(404).json({ status: 'error', message: 'User not found' });
+    }
+
+    if (walletEnabled === null || walletEnabled === 'inherit' || walletEnabled === '') {
+      user.walletEnabled = null;
+    } else if (typeof walletEnabled === 'boolean') {
+      user.walletEnabled = walletEnabled;
+    } else if (walletEnabled === 'true' || walletEnabled === 'false') {
+      user.walletEnabled = walletEnabled === 'true';
+    }
+
+    const delta = Number(adjustAmount || 0);
+    if (Number.isFinite(delta) && delta !== 0) {
+      const nextBalance = Math.round((Number(user.walletBalance || 0) + delta) * 100) / 100;
+      if (nextBalance < 0) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'Adjustment would result in negative wallet balance.',
+        });
+      }
+      user.walletBalance = nextBalance;
+      const WalletTransaction = require('../models/WalletTransaction');
+      await WalletTransaction.create({
+        userId: user._id,
+        type: delta > 0 ? 'credit' : 'debit',
+        amount: Math.abs(delta),
+        balanceAfter: nextBalance,
+        purpose: 'admin_adjustment',
+        status: 'completed',
+        paymentMethod: 'admin',
+        note: String(note || `Admin wallet adjustment by ${req.user?.name || 'Admin'}`).trim(),
+        createdBy: req.user._id,
+      });
+    }
+
+    await user.save({ validateBeforeSave: false });
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'User wallet settings updated successfully.',
+      data: {
+        user: {
+          _id: user._id,
+          walletBalance: user.walletBalance,
+          walletEnabled: user.walletEnabled,
+        },
+      },
+    });
+  } catch (error) {
+    console.error('[Update User Wallet Error]:', error);
+    return res.status(500).json({
+      status: 'error',
+      message: error.message || 'Failed to update user wallet settings.',
+    });
+  }
+}
+
 module.exports = {
   getUsers,
   getUserById,
@@ -1014,6 +1083,7 @@ module.exports = {
   updateUserDistricts,
   updateSellerAreas,
   updateFranchiseArea,
+  updateUserWalletSettings,
   deleteUser,
   uploadUserDocument,
   viewUserDocument,

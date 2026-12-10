@@ -1,0 +1,7 @@
+{
+  "id": "wallet",
+  "name": "Bazardoot Wallet",
+  "description": "Pay instantly using your Bazardoot Wallet balance.",
+  "type": "wallet",
+  "fields": []
+}

@@ -2,8 +2,16 @@
  * Pluggable Cash on Delivery (COD) Gateway Module
  */
 exports.initiatePayment = async ({ order, config }) => {
+  const minAmt = Number(config?.minOrderAmount || 0);
   const maxAmt = Number(config?.maxOrderAmount || 0);
-  if (maxAmt > 0 && Number(order.grandTotal) > maxAmt) {
+  const grandTotal = Number(order?.grandTotal || 0);
+
+  if (minAmt > 0 && grandTotal < minAmt) {
+    const err = new Error(`Cash on Delivery is only available for orders of ₹${minAmt} or more.`);
+    err.statusCode = 400;
+    throw err;
+  }
+  if (maxAmt > 0 && grandTotal > maxAmt) {
     const err = new Error(`Cash on Delivery is only available for orders up to ₹${maxAmt}.`);
     err.statusCode = 400;
     throw err;

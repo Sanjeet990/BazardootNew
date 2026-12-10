@@ -122,12 +122,29 @@ export default function CheckoutPage({ groupKey, onBackToCart, onOrderSuccess })
       .then((res) => {
         const list = res.data?.data || [];
         setPaymentGateways(list);
-        if (list.length > 0 && !selectedPaymentMethod) {
-          setSelectedPaymentMethod(list[0].id);
-        }
       })
       .catch(() => {});
-  }, [selectedPaymentMethod]);
+  }, []);
+
+  useEffect(() => {
+    if (paymentGateways.length === 0) return;
+    const grandTotal = Number(preview?.summary?.grandTotal ?? 0);
+    const isSelectable = (gw) => {
+      if (gw.id === 'wallet' && Number(gw.walletBalance ?? 0) < grandTotal) return false;
+      if (gw.id === 'cod') {
+        const minCod = Number(gw.limits?.minOrderAmount || 0);
+        const maxCod = Number(gw.limits?.maxOrderAmount || 0);
+        if (minCod > 0 && grandTotal < minCod) return false;
+        if (maxCod > 0 && grandTotal > maxCod) return false;
+      }
+      return true;
+    };
+    const current = paymentGateways.find((g) => g.id === selectedPaymentMethod);
+    if (!current || !isSelectable(current)) {
+      const firstValid = paymentGateways.find(isSelectable);
+      setSelectedPaymentMethod(firstValid ? firstValid.id : '');
+    }
+  }, [paymentGateways, preview?.summary?.grandTotal, selectedPaymentMethod]);
 
   const sellerId = group?.sellerId || '';
   const isQuickOrder = Boolean(group?.isQuickProduct);
@@ -520,29 +537,97 @@ export default function CheckoutPage({ groupKey, onBackToCart, onOrderSuccess })
             </div>
 
             <div className="space-y-2">
-              {paymentGateways.map((gw) => (
-                <label
-                  key={gw.id}
-                  className={`flex items-center space-x-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
-                    selectedPaymentMethod === gw.id
-                      ? 'bg-sky-50 dark:bg-sky-950/30 border-sky-600 ring-1 ring-sky-600'
-                      : 'bg-slate-50/50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="paymentMethod"
-                    checked={selectedPaymentMethod === gw.id}
-                    onChange={() => setSelectedPaymentMethod(gw.id)}
-                    className="text-sky-600 shrink-0"
-                  />
-                  <PaymentGatewayLogo gatewayId={gw.id} logoUrl={gw.logoUrl} name={gw.name} size="md" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-extrabold text-slate-900 dark:text-white">{gw.name}</p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">{gw.description}</p>
-                  </div>
-                </label>
-              ))}
+              {paymentGateways.map((gw) => {
+                const isWalletGw = gw.id === 'wallet';
+                const isCodGw = gw.id === 'cod';
+                const walletBalance = Number(gw.walletBalance ?? 0);
+                const grandTotal = Number(summary.grandTotal ?? 0);
+                const isLowWalletBalance = isWalletGw && walletBalance < grandTotal;
+                const codMin = Number(gw.limits?.minOrderAmount || 0);
+                const codMax = Number(gw.limits?.maxOrderAmount || 0);
+                const isCodOutOfRange =
+                  isCodGw && ((codMin > 0 && grandTotal < codMin) || (codMax > 0 && grandTotal > codMax));
+                const isDisabledGw = isLowWalletBalance || isCodOutOfRange;
+
+                let codRangeReason = '';
+                if (isCodOutOfRange) {
+                  if (codMin > 0 && codMax > 0) {
+                    codRangeReason = `COD is available for orders between ₹${codMin} and ₹${codMax}`;
+                  } else if (codMin > 0) {
+                    codRangeReason = `COD is available for orders of ₹${codMin} or more`;
+                  } else if (codMax > 0) {
+                    codRangeReason = `COD is available for orders up to ₹${codMax}`;
+                  }
+                }
+
+                return (
+                  <label
+                    key={gw.id}
+                    className={`flex items-center justify-between gap-3 p-3.5 rounded-xl border transition-all ${
+                      isDisabledGw
+                        ? 'opacity-65 cursor-not-allowed bg-slate-100/80 dark:bg-slate-800/30 border-slate-200 dark:border-slate-800'
+                        : selectedPaymentMethod === gw.id
+                        ? 'cursor-pointer bg-sky-50 dark:bg-sky-950/30 border-sky-600 ring-1 ring-sky-600'
+                        : 'cursor-pointer bg-slate-50/50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center space-x-3 min-w-0">
+                      <input
+                        type="radio"
+                        name="paymentMethod"
+                        disabled={isDisabledGw}
+                        checked={selectedPaymentMethod === gw.id && !isDisabledGw}
+                        onChange={() => {
+                          if (!isDisabledGw) setSelectedPaymentMethod(gw.id);
+                        }}
+                        className="text-sky-600 shrink-0 disabled:opacity-50"
+                      />
+                      <PaymentGatewayLogo gatewayId={gw.id} logoUrl={gw.logoUrl} name={gw.name} size="md" />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-xs font-extrabold text-slate-900 dark:text-white">{gw.name}</p>
+                          {isWalletGw && (
+                            <span
+                              className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                                isLowWalletBalance
+                                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400'
+                                  : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
+                              }`}
+                            >
+                              Balance: ₹{walletBalance.toFixed(2)}
+                            </span>
+                          )}
+                        </div>
+                        {isLowWalletBalance ? (
+                          <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                            Balance low, add balance to continue
+                          </p>
+                        ) : isCodOutOfRange ? (
+                          <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                            {codRangeReason}
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">{gw.description}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    {isLowWalletBalance && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          window.location.hash = '#my-wallet';
+                        }}
+                        className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-white text-[11px] font-bold transition-colors"
+                      >
+                        Add Balance
+                      </button>
+                    )}
+                  </label>
+                );
+              })}
               {paymentGateways.length === 0 && (
                 <p className="text-xs text-rose-500">No payment gateways are currently enabled.</p>
               )}
@@ -592,9 +677,23 @@ export default function CheckoutPage({ groupKey, onBackToCart, onOrderSuccess })
             </span>
           </div>
 
+          {Number(preview?.minOrderAmount || 0) > 0 &&
+            Number(summary.grandTotal ?? 0) < Number(preview.minOrderAmount) && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                Minimum order amount is ₹{preview.minOrderAmount}. Add ₹
+                {(Number(preview.minOrderAmount) - Number(summary.grandTotal ?? 0)).toFixed(2)} more to place your order.
+              </div>
+            )}
+
           <button
             type="button"
-            disabled={placingOrder || !preview?.selectedShippingMode || !selectedPaymentMethod}
+            disabled={
+              placingOrder ||
+              !preview?.selectedShippingMode ||
+              !selectedPaymentMethod ||
+              (Number(preview?.minOrderAmount || 0) > 0 &&
+                Number(summary.grandTotal ?? 0) < Number(preview.minOrderAmount))
+            }
             onClick={handlePlaceOrder}
             className="w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold shadow-md transition-colors disabled:opacity-50"
           >

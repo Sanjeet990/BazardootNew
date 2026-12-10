@@ -5,6 +5,14 @@
   "type": "offline",
   "fields": [
     {
+      "key": "minOrderAmount",
+      "label": "Minimum COD Order Amount (₹, 0 = No Minimum)",
+      "type": "number",
+      "required": false,
+      "default": 0,
+      "placeholder": "0"
+    },
+    {
       "key": "maxOrderAmount",
       "label": "Maximum COD Order Amount (₹, 0 = Unlimited)",
       "type": "number",

@@ -45,12 +45,12 @@ function assertConfig(config, env) {
   return { clientId, clientSecret };
 }
 
-exports.initiatePayment = async ({ order, user, config, originUrl, gatewayOrderId }) => {
+exports.initiatePayment = async ({ order, user, config, originUrl, gatewayOrderId, returnUrl }) => {
   const env = getCashfreeEnv(config);
   const baseUrl = getCashfreeBaseUrl(env);
   const { clientId, clientSecret } = assertConfig(config, env);
 
-  let rawReturn = String(config?.returnUrl || '').trim();
+  let rawReturn = String(returnUrl || config?.returnUrl || '').trim();
   if (rawReturn) {
     rawReturn = rawReturn
       .replace(/\{orderId\}/g, String(order._id))

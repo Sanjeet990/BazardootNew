@@ -1,4 +1,5 @@
 const SiteSetting = require('../models/SiteSetting');
+const PaymentGatewayConfig = require('../models/PaymentGatewayConfig');
 
 /**
  * Helper to ensure a single SiteSetting document always exists
@@ -17,10 +18,19 @@ async function getOrCreateSettings() {
  */
 exports.getSiteSettings = async (req, res) => {
   try {
-    const settings = await getOrCreateSettings();
+    const [settings, codConfig] = await Promise.all([
+      getOrCreateSettings(),
+      PaymentGatewayConfig.findOne({ gatewayId: 'cod' }).lean(),
+    ]);
+    const data = settings.toObject();
+    data.codConfig = {
+      isEnabled: codConfig ? Boolean(codConfig.isEnabled) : true,
+      minOrderAmount: Math.max(0, Number(codConfig?.config?.minOrderAmount || 0)),
+      maxOrderAmount: Math.max(0, Number(codConfig?.config?.maxOrderAmount || 0)),
+    };
     return res.status(200).json({
       status: 'success',
-      data: settings,
+      data,
     });
   } catch (error) {
     console.error('getSiteSettings Error:', error);
@@ -176,6 +186,69 @@ exports.updateFooterColumns = async (req, res) => {
     return res.status(500).json({
       status: 'error',
       message: 'Failed to update footer layout.',
+    });
+  }
+};
+
+/**
+ * PUT /api/site-settings/order-rules
+ * Restricted to Super Admin & Admin
+ * Updates global minimum order amount and COD min/max order amount thresholds.
+ */
+exports.updateOrderRules = async (req, res) => {
+  try {
+    const { minOrderAmount, codMinOrderAmount, codMaxOrderAmount, codEnabled } = req.body || {};
+
+    const cleanMinOrder = Math.max(0, Number(minOrderAmount || 0) || 0);
+    const cleanCodMin = Math.max(0, Number(codMinOrderAmount || 0) || 0);
+    const cleanCodMax = Math.max(0, Number(codMaxOrderAmount || 0) || 0);
+
+    if (cleanCodMax > 0 && cleanCodMin > cleanCodMax) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'COD minimum amount cannot be greater than COD maximum amount.',
+      });
+    }
+
+    const settings = await getOrCreateSettings();
+    settings.minOrderAmount = cleanMinOrder;
+    await settings.save();
+
+    const existingCod = await PaymentGatewayConfig.findOne({ gatewayId: 'cod' }).lean();
+    const nextCodConfig = {
+      ...(existingCod?.config || {}),
+      minOrderAmount: cleanCodMin,
+      maxOrderAmount: cleanCodMax,
+    };
+
+    const updatedCod = await PaymentGatewayConfig.findOneAndUpdate(
+      { gatewayId: 'cod' },
+      {
+        gatewayId: 'cod',
+        isEnabled: codEnabled !== undefined ? Boolean(codEnabled) : existingCod ? Boolean(existingCod.isEnabled) : true,
+        config: nextCodConfig,
+        updatedBy: req.user._id,
+      },
+      { upsert: true, new: true }
+    );
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Order & COD rules updated successfully.',
+      data: {
+        minOrderAmount: settings.minOrderAmount,
+        codConfig: {
+          isEnabled: Boolean(updatedCod.isEnabled),
+          minOrderAmount: cleanCodMin,
+          maxOrderAmount: cleanCodMax,
+        },
+      },
+    });
+  } catch (error) {
+    console.error('updateOrderRules Error:', error);
+    return res.status(500).json({
+      status: 'error',
+      message: 'Failed to update order & COD rules.',
     });
   }
 };

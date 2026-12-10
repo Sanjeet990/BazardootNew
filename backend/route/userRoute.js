@@ -11,6 +11,7 @@ const {
   updateUserDistricts,
   updateSellerAreas,
   updateFranchiseArea,
+  updateUserWalletSettings,
   deleteUser,
   uploadUserDocument,
   viewUserDocument,
@@ -88,6 +89,9 @@ router.get('/:id/bank-details', restrictTo(...USER_MGMT_ROLES), getUserBankDetai
 router.post('/:id/bank-details', restrictTo('super_admin', 'admin'), addUserBankDetail);
 router.put('/:id/bank-details/:bankId', restrictTo('super_admin', 'admin'), updateUserBankDetail);
 router.delete('/:id/bank-details/:bankId', restrictTo('super_admin', 'admin'), deleteUserBankDetail);
+
+// User Wallet Override & Adjustment (Admin)
+router.patch('/:id/wallet', restrictTo('super_admin', 'admin'), updateUserWalletSettings);
 
 // Deletions strictly restricted to Admins
 router.delete('/:id', restrictTo('super_admin', 'admin'), deleteUser);

@@ -255,6 +255,16 @@ const UserSchema = new mongoose.Schema(
       type: BusinessLocationSchema,
       default: () => ({}),
     },
+    walletBalance: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    // null = inherit global SiteSetting.walletEnabled; true/false = per-user override (preferred over global)
+    walletEnabled: {
+      type: Boolean,
+      default: null,
+    },
     // Uploaded KYC / Compliance documents
     documents: [
       {

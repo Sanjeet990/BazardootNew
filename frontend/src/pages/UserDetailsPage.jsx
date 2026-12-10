@@ -28,6 +28,7 @@ import {
   Sparkles,
   ExternalLink,
   ChevronRight,
+  Wallet,
   Info,
   Eye,
   Upload,
@@ -99,6 +100,11 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
   const [openBankMenuId, setOpenBankMenuId] = useState(null);
   const [bankDeleteTarget, setBankDeleteTarget] = useState(null);
   const [deletingBank, setDeletingBank] = useState(false);
+
+  const [walletOverride, setWalletOverride] = useState(null); // null | 'inherit' | 'true' | 'false'
+  const [walletAdjust, setWalletAdjust] = useState('');
+  const [walletNote, setWalletNote] = useState('');
+  const [savingWallet, setSavingWallet] = useState(false);
 
   useEffect(() => {
     const closeBankMenu = () => setOpenBankMenuId(null);
@@ -1040,6 +1046,119 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
                       hasAddress: hasFranchiseOfficeAddr,
                       accent: 'teal',
                     })}
+                </div>
+              </div>
+            )}
+
+            {/* Wallet Override & Balance Control (Admin Only) */}
+            {isAdmin && (
+              <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center space-x-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                      <Wallet className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">Wallet Access & Balance</h3>
+                      <p className="text-[11px] text-slate-400">
+                        User-level wallet preference overrides the global wallet setting
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 text-xs font-extrabold">
+                    Balance: ₹{Number(userData.walletBalance || 0).toFixed(2)}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                      Wallet Access Override
+                    </label>
+                    <select
+                      value={
+                        walletOverride !== null
+                          ? walletOverride
+                          : userData.walletEnabled === true
+                          ? 'true'
+                          : userData.walletEnabled === false
+                          ? 'false'
+                          : 'inherit'
+                      }
+                      onChange={(e) => setWalletOverride(e.target.value)}
+                      className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    >
+                      <option value="inherit">Inherit Global Setting</option>
+                      <option value="true">Enabled for User (Overrides Global)</option>
+                      <option value="false">Disabled for User (Overrides Global)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                      Adjust Balance (+ / - ₹)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={walletAdjust}
+                      onChange={(e) => setWalletAdjust(e.target.value)}
+                      placeholder="e.g. 100 or -50"
+                      className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                      Adjustment Note
+                    </label>
+                    <input
+                      type="text"
+                      value={walletNote}
+                      onChange={(e) => setWalletNote(e.target.value)}
+                      placeholder="Optional reason"
+                      className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={savingWallet}
+                    onClick={async () => {
+                      setSavingWallet(true);
+                      try {
+                        const effectiveOverride =
+                          walletOverride !== null
+                            ? walletOverride
+                            : userData.walletEnabled === true
+                            ? 'true'
+                            : userData.walletEnabled === false
+                            ? 'false'
+                            : 'inherit';
+                        const payload = {
+                          walletEnabled:
+                            effectiveOverride === 'inherit' ? null : effectiveOverride === 'true',
+                          adjustAmount: walletAdjust ? Number(walletAdjust) : 0,
+                          note: walletNote,
+                        };
+                        await apiClient.patch(`/api/users/${userId}/wallet`, payload);
+                        toast.success('User wallet settings updated.');
+                        setWalletOverride(null);
+                        setWalletAdjust('');
+                        setWalletNote('');
+                        fetchUserDetails();
+                      } catch (err) {
+                        toast.error(err.response?.data?.message || 'Failed to update wallet settings.');
+                      } finally {
+                        setSavingWallet(false);
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-white text-xs font-bold shadow-sm transition-colors disabled:opacity-50"
+                  >
+                    {savingWallet ? 'Saving...' : 'Save Wallet Settings'}
+                  </button>
                 </div>
               </div>
             )}
