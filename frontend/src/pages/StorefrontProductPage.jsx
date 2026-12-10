@@ -24,6 +24,7 @@ import apiClient from '../utils/apiClient';
 import { useAuth } from '../atoms/authAtom';
 import { useCart, getCartGroupKey } from '../atoms/cartAtom';
 import { setPageMeta } from '../utils/seo';
+import ProductCardActions from '../components/ProductCardActions';
 
 export default function StorefrontProductPage({ productId, onBack, onSelectCategory, onSelectSeller, onSelectProduct, onGoToCart, onCheckoutGroup }) {
   const { user } = useAuth();
@@ -762,14 +763,22 @@ export default function StorefrontProductPage({ productId, onBack, onSelectCateg
               const itemMrp = item.mrp;
               const pct = itemMrp > itemPrice ? Math.round(((itemMrp - itemPrice) / itemMrp) * 100) : 0;
               return (
-                <button
+                <div
                   key={item._id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => {
                     onSelectProduct?.(item);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="text-left rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-2.5 md:p-3 flex flex-col justify-between hover:border-sky-400 dark:hover:border-sky-700 transition-colors"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectProduct?.(item);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                  }}
+                  className="cursor-pointer text-left rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-2.5 md:p-3 flex flex-col justify-between hover:border-sky-400 dark:hover:border-sky-700 transition-colors"
                 >
                   <div className="w-full h-28 md:h-36 rounded-lg bg-slate-100 dark:bg-slate-800/70 flex items-center justify-center relative mb-2.5 overflow-hidden">
                     {thumb ? (
@@ -798,8 +807,15 @@ export default function StorefrontProductPage({ productId, onBack, onSelectCateg
                         <span className="text-[11px] line-through text-slate-400">₹{item.mrp}</span>
                       )}
                     </div>
+                    <ProductCardActions
+                      product={item}
+                      onView={(p) => {
+                        onSelectProduct?.(p);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                    />
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -827,14 +843,22 @@ export default function StorefrontProductPage({ productId, onBack, onSelectCateg
               const itemMrp = item.mrp;
               const pct = itemMrp > itemPrice ? Math.round(((itemMrp - itemPrice) / itemMrp) * 100) : 0;
               return (
-                <button
+                <div
                   key={item._id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => {
                     onSelectProduct?.(item);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="text-left rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-2.5 md:p-3 flex flex-col justify-between hover:border-sky-400 dark:hover:border-sky-700 transition-colors"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectProduct?.(item);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                  }}
+                  className="cursor-pointer text-left rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-2.5 md:p-3 flex flex-col justify-between hover:border-sky-400 dark:hover:border-sky-700 transition-colors"
                 >
                   <div className="w-full h-28 md:h-36 rounded-lg bg-slate-100 dark:bg-slate-800/70 flex items-center justify-center relative mb-2.5 overflow-hidden">
                     {thumb ? (
@@ -869,8 +893,15 @@ export default function StorefrontProductPage({ productId, onBack, onSelectCateg
                         <span className="text-[11px] line-through text-slate-400">₹{item.mrp}</span>
                       )}
                     </div>
+                    <ProductCardActions
+                      product={item}
+                      onView={(p) => {
+                        onSelectProduct?.(p);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                    />
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>

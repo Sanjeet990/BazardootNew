@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import apiClient from '../utils/apiClient';
 import { setPageMeta } from '../utils/seo';
+import ProductCardActions from '../components/ProductCardActions';
 
 export default function SearchPage({ query = '', deliveryLocation = null, onSelectProduct }) {
   const [searchInput, setSearchInput] = useState(query || '');
@@ -249,11 +250,18 @@ export default function SearchPage({ query = '', deliveryLocation = null, onSele
                 const offerName = offerApplied ? (offer?.name || '') : '';
                 const dist = typeof item.distanceKm === 'number' ? item.distanceKm : null;
                 return (
-                  <button
+                  <div
                     key={item._id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => onSelectProduct?.(item)}
-                    className="text-left rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-2.5 md:p-3 flex flex-col justify-between hover:border-sky-400 dark:hover:border-sky-700 transition-colors"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectProduct?.(item);
+                      }
+                    }}
+                    className="cursor-pointer text-left rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-2.5 md:p-3 flex flex-col justify-between hover:border-sky-400 dark:hover:border-sky-700 transition-colors"
                   >
                     <div className="w-full h-28 md:h-36 rounded-lg bg-slate-100 dark:bg-slate-800/70 flex items-center justify-center relative mb-2.5 overflow-hidden">
                       {thumb ? <img src={thumb} alt={item.name} className="w-full h-full object-cover" /> : <Package className="w-9 h-9 text-slate-400" />}
@@ -276,8 +284,9 @@ export default function SearchPage({ query = '', deliveryLocation = null, onSele
                         ) : <span className="text-[10px] text-slate-400">{item.sellerId?.sellerStoreAddress?.city || ''}</span>}
                         {item.offerId?.name ? <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-rose-600 dark:text-rose-400 truncate"><Tag className="w-3 h-3" /><span className="truncate">{item.offerId.name}</span></span> : null}
                       </div>
+                      <ProductCardActions product={item} onView={onSelectProduct} />
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>

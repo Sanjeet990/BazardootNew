@@ -1,5 +1,7 @@
+const fs = require('fs');
+const path = require('path');
 const PaymentGatewayConfig = require('../models/PaymentGatewayConfig');
-const { discoverGateways } = require('../paymentgateways');
+const { discoverGateways, getGatewayById, resolveLogoPath } = require('../paymentgateways');
 
 /**
  * PUBLIC / STOREFRONT: GET /api/payment-gateways/active
@@ -18,12 +20,36 @@ exports.getActiveGateways = async (req, res) => {
         name: g.meta.name,
         description: g.meta.description,
         type: g.meta.type || 'online',
+        logoUrl: g.logoUrl || null,
       }));
 
     return res.status(200).json({ status: 'success', data: activeList });
   } catch (error) {
     console.error('getActiveGateways Error:', error);
     return res.status(500).json({ status: 'error', message: 'Failed to load payment methods.' });
+  }
+};
+
+/**
+ * PUBLIC: GET /api/payment-gateways/:id/logo
+ * Serves the PNG logo for a payment gateway (falls back to backend/paymentgateways/logo.png).
+ */
+exports.getGatewayLogo = async (req, res) => {
+  try {
+    const gatewayId = String(req.params.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    const gw = gatewayId ? getGatewayById(gatewayId) : null;
+    const gatewaysDir = path.join(__dirname, '..', 'paymentgateways');
+    const logoPath = gw?.logoPath || resolveLogoPath(gatewaysDir, gatewayId);
+
+    if (!logoPath || !fs.existsSync(logoPath)) {
+      return res.status(404).json({ status: 'error', message: 'Payment gateway logo not found.' });
+    }
+
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.sendFile(logoPath);
+  } catch (error) {
+    console.error('getGatewayLogo Error:', error);
+    return res.status(500).json({ status: 'error', message: 'Failed to load gateway logo.' });
   }
 };
 
@@ -44,6 +70,7 @@ exports.getAllGateways = async (req, res) => {
         name: g.meta.name,
         description: g.meta.description,
         type: g.meta.type || 'online',
+        logoUrl: g.logoUrl || null,
         fields: Array.isArray(g.meta.fields) ? g.meta.fields : [],
         isEnabled: saved ? Boolean(saved.isEnabled) : false,
         config: saved?.config || {},

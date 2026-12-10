@@ -3,8 +3,9 @@ const router = express.Router();
 const paymentGatewayController = require('../controller/paymentGatewayController');
 const { protect, restrictTo } = require('../middleware/authMiddleware');
 
-// Public / Customer endpoint for active checkout payment methods
+// Public / Customer endpoint for active checkout payment methods & logos
 router.get('/active', paymentGatewayController.getActiveGateways);
+router.get('/:id/logo', paymentGatewayController.getGatewayLogo);
 
 // Admin / Super Admin configuration
 router.use(protect);

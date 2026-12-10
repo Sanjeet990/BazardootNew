@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
+import PaymentGatewayLogo from '../components/PaymentGatewayLogo';
 import { setPageMeta } from '../utils/seo';
 import { printOrderInvoice, printPackingLabel } from '../utils/orderPrint';
 
@@ -110,7 +111,17 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Placed on {new Date(order.createdAt).toLocaleString()} • Status:{' '}
-              <strong className="uppercase text-sky-600 dark:text-sky-400">{order.orderStatus}</strong>
+              <strong
+                className={`uppercase ${
+                  order.orderStatus === 'failed' || order.orderStatus === 'rejected'
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : order.orderStatus === 'payment_pending'
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-sky-600 dark:text-sky-400'
+                }`}
+              >
+                {order.orderStatus.replace(/_/g, ' ')}
+              </strong>
             </p>
           </div>
         </div>
@@ -151,7 +162,7 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
               <span>Approve</span>
             </button>
           )}
-          {!['rejected', 'delivered', 'cancelled'].includes(order.orderStatus) && (
+          {!['rejected', 'delivered', 'cancelled', 'failed'].includes(order.orderStatus) && (
             <button
               type="button"
               disabled={saving}
@@ -246,22 +257,35 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
             </div>
 
             <div className="space-y-3">
-              {(order.statusHistory || []).map((step, i) => (
-                <div key={i} className="flex items-start space-x-3 text-xs">
-                  <div className="w-2.5 h-2.5 rounded-full bg-sky-500 mt-1.5 shrink-0" />
-                  <div className="flex-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-extrabold uppercase text-slate-900 dark:text-white">
-                        {step.status}
-                      </span>
-                      <span className="text-[11px] text-slate-400">
-                        {new Date(step.updatedAt).toLocaleString()}
-                      </span>
+              {[...(order.statusHistory || [])]
+                .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
+                .map((step, i) => {
+                  const st = String(step.status || '').toLowerCase();
+                  const dotCls =
+                    st === 'failed' || st === 'rejected'
+                      ? 'bg-rose-500'
+                      : st === 'payment_pending'
+                      ? 'bg-amber-500'
+                      : st === 'delivered' || st === 'placed'
+                      ? 'bg-emerald-500'
+                      : 'bg-sky-500';
+                  return (
+                    <div key={i} className="flex items-start space-x-3 text-xs">
+                      <div className={`w-2.5 h-2.5 rounded-full ${dotCls} mt-1.5 shrink-0`} />
+                      <div className="flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-extrabold uppercase text-slate-900 dark:text-white">
+                            {st.replace(/_/g, ' ')}
+                          </span>
+                          <span className="text-[11px] text-slate-400">
+                            {new Date(step.updatedAt).toLocaleString()}
+                          </span>
+                        </div>
+                        {step.note && <p className="text-slate-600 dark:text-slate-300">{step.note}</p>}
+                      </div>
                     </div>
-                    {step.note && <p className="text-slate-600 dark:text-slate-300">{step.note}</p>}
-                  </div>
-                </div>
-              ))}
+                  );
+                })}
             </div>
           </div>
         </div>
@@ -282,12 +306,14 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
                 onChange={(e) => setNextStatus(e.target.value)}
                 className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white"
               >
+                <option value="payment_pending">Payment Pending</option>
                 <option value="placed">Placed</option>
                 <option value="confirmed">Confirmed / Approved</option>
                 <option value="packed">Packed</option>
                 <option value="shipped">Shipped</option>
                 <option value="delivered">Delivered</option>
                 <option value="rejected">Rejected</option>
+                <option value="failed">Failed</option>
                 <option value="cancelled">Cancelled</option>
               </select>
             </div>
@@ -366,7 +392,7 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
               </p>
             )}
             <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center space-x-2">
-              <CreditCard className="w-4 h-4 text-emerald-500" />
+              <PaymentGatewayLogo gatewayId={order.paymentMethod} name={order.paymentMethod} size="sm" />
               <span className="uppercase font-bold">
                 {order.paymentMethod} • {order.paymentStatus}
               </span>

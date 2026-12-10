@@ -5,6 +5,17 @@
   "type": "online",
   "fields": [
     {
+      "key": "environment",
+      "label": "Environment Mode",
+      "type": "select",
+      "required": true,
+      "default": "production",
+      "options": [
+        { "value": "production", "label": "Production (Live)" },
+        { "value": "sandbox", "label": "Sandbox (Localhost / Testing)" }
+      ]
+    },
+    {
       "key": "clientId",
       "label": "Cashfree App ID / Client ID",
       "type": "text",

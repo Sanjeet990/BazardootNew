@@ -3,6 +3,7 @@ import { CreditCard, Save, RefreshCw, CheckCircle2, XCircle, ShieldCheck } from 
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 import { setPageMeta } from '../utils/seo';
+import PaymentGatewayLogo from '../components/PaymentGatewayLogo';
 
 export default function PaymentGatewaysPage() {
   useEffect(() => {
@@ -88,9 +89,7 @@ export default function PaymentGatewaysPage() {
             <div className="space-y-4">
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
                 <div className="flex items-center space-x-3">
-                  <div className="w-10 h-10 rounded-xl bg-sky-100 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
-                    <CreditCard className="w-5 h-5" />
-                  </div>
+                  <PaymentGatewayLogo gatewayId={gw.id} logoUrl={gw.logoUrl} name={gw.name} size="lg" />
                   <div>
                     <div className="flex items-center space-x-2">
                       <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">{gw.name}</h3>
@@ -127,13 +126,27 @@ export default function PaymentGatewaysPage() {
                     <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
                       {field.label} {field.required ? '*' : ''}
                     </label>
-                    <input
-                      type={field.type || 'text'}
-                      value={gw.config?.[field.key] ?? field.default ?? ''}
-                      onChange={(e) => updateLocalField(gw.id, field.key, e.target.value)}
-                      placeholder={field.placeholder || ''}
-                      className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
-                    />
+                    {field.type === 'select' ? (
+                      <select
+                        value={gw.config?.[field.key] ?? field.default ?? ''}
+                        onChange={(e) => updateLocalField(gw.id, field.key, e.target.value)}
+                        className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+                      >
+                        {(field.options || []).map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type={field.type || 'text'}
+                        value={gw.config?.[field.key] ?? field.default ?? ''}
+                        onChange={(e) => updateLocalField(gw.id, field.key, e.target.value)}
+                        placeholder={field.placeholder || ''}
+                        className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+                      />
+                    )}
                   </div>
                 ))}
               </div>

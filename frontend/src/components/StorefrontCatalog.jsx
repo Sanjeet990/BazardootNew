@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import apiClient from '../utils/apiClient';
 import { useDeliveryLocation } from '../atoms/locationAtom';
+import ProductCardActions from './ProductCardActions';
 
 export default function StorefrontCatalog({
   compact = false,
@@ -170,11 +171,18 @@ export default function StorefrontCatalog({
     const dist = typeof item.distanceKm === 'number' ? item.distanceKm : null;
 
     return (
-      <button
+      <div
         key={item._id}
-        type="button"
+        role="button"
+        tabIndex={0}
         onClick={() => onSelectProduct?.(item)}
-        className="text-left rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-2.5 md:p-3 flex flex-col justify-between hover:border-sky-400 dark:hover:border-sky-700 transition-colors"
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onSelectProduct?.(item);
+          }
+        }}
+        className="cursor-pointer text-left rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-2.5 md:p-3 flex flex-col justify-between hover:border-sky-400 dark:hover:border-sky-700 transition-colors"
       >
         <div className="w-full h-28 md:h-36 rounded-lg bg-slate-100 dark:bg-slate-800/70 flex items-center justify-center relative mb-2.5 overflow-hidden">
           {thumb ? (
@@ -231,8 +239,9 @@ export default function StorefrontCatalog({
               <span className="text-[11px] line-through text-slate-400">₹{item.mrp}</span>
             )}
           </div>
+          <ProductCardActions product={item} onView={onSelectProduct} />
         </div>
-      </button>
+      </div>
     );
   };
 

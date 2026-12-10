@@ -14,6 +14,7 @@ import {
 import apiClient from '../utils/apiClient';
 import { useDeliveryLocation } from '../atoms/locationAtom';
 import DynamicHomepageBackground from './homepageBackgrounds/DynamicHomepageBackground';
+import ProductCardActions from './ProductCardActions';
 
 function parseInlineCss(cssText = '') {
   if (!cssText || typeof cssText !== 'string') return {};
@@ -132,10 +133,17 @@ function ProductCard({ product, onSelect }) {
   const imgSrc = getMediaUrl(firstVar?.image || product.coverImage);
 
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => onSelect?.(product)}
-      className="text-left bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col group"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect?.(product);
+        }
+      }}
+      className="cursor-pointer text-left bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col group"
     >
       <div className="relative aspect-square w-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
         {imgSrc ? (
@@ -171,8 +179,9 @@ function ProductCard({ product, onSelect }) {
             {offerName}
           </p>
         )}
+        <ProductCardActions product={product} onView={onSelect} />
       </div>
-    </button>
+    </div>
   );
 }
 

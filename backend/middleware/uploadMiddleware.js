@@ -39,7 +39,7 @@ const storage = multer.diskStorage({
       .replace(/[^a-z0-9_-]/g, '_');
     const ext = path.extname(file.originalname || '').toLowerCase() || '.bin';
     const safeExt = /^[.a-z0-9]+$/.test(ext) ? ext : '.bin';
-    cb(null, `${rawCode}-${Date.now()}${safeExt}`);
+    cb(null, `${rawCode}-${Date.now()}-${Math.round(Math.random() * 1e6)}${safeExt}`);
   },
 });
 

@@ -27,6 +27,8 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 ENV PORT=5000
+ENV CLUSTER_ENABLED=true
+ENV MONGO_MAX_POOL_SIZE=10
 
 # Copy backend files and production node_modules
 COPY --from=backend-deps /app/backend/node_modules ./backend/node_modules

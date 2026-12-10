@@ -541,6 +541,7 @@ exports.createOrder = async (req, res) => {
 
     const orderNumber = generateOrderNumber();
 
+    const isCod = gwId === 'cod';
     const order = await Order.create({
       orderNumber,
       userId: req.user._id,
@@ -568,11 +569,11 @@ exports.createOrder = async (req, res) => {
       grandTotal,
       paymentMethod: gwId,
       paymentStatus: 'pending',
-      orderStatus: 'placed',
+      orderStatus: isCod ? 'placed' : 'payment_pending',
       statusHistory: [
         {
-          status: 'placed',
-          note: 'Order placed by customer',
+          status: isCod ? 'placed' : 'payment_pending',
+          note: isCod ? 'Order placed by customer' : 'Awaiting online payment',
           updatedBy: req.user._id,
           updatedByRole: 'customer',
           updatedAt: new Date(),
@@ -613,34 +614,14 @@ exports.createOrder = async (req, res) => {
       }
     }
 
-    // Notify Seller & Franchise (if seller is within a franchise's geofenced area)
-    await sendNotification({
-      recipients: [seller._id],
-      actorId: req.user._id,
-      type: 'order_placed',
-      title: `New Order Received: ${order.orderNumber}`,
-      message: `${req.user.name || 'A customer'} placed a ₹${order.grandTotal} order (${resolvedItems.length} item(s)).`,
-      entityType: 'Order',
-      entityId: order._id,
-      actionUrl: `#admin-order/${order._id}`,
-    });
-
-    if (sellerFranchise?._id) {
-      await sendNotification({
-        recipients: [sellerFranchise._id],
-        actorId: req.user._id,
-        type: 'order_placed_franchise',
-        title: `New Order in Your Zone: ${order.orderNumber}`,
-        message: `Order ${order.orderNumber} (₹${order.grandTotal}) was placed with ${order.sellerName} in your franchise area.`,
-        entityType: 'Order',
-        entityId: order._id,
-        actionUrl: `#admin-order/${order._id}`,
-      });
+    // Notify Seller & Franchise immediately for COD; online orders notify once payment is verified
+    if (isCod) {
+      await notifyOrderRecipients(order, req.user);
     }
 
     return res.status(201).json({
       status: 'success',
-      message: 'Order placed successfully.',
+      message: isCod ? 'Order placed successfully.' : 'Order created. Complete payment to place order.',
       data: {
         order,
         payment: paymentResult,
@@ -654,6 +635,32 @@ exports.createOrder = async (req, res) => {
     });
   }
 };
+
+async function notifyOrderRecipients(order, actorUser) {
+  await sendNotification({
+    recipients: [order.sellerId],
+    actorId: actorUser?._id || order.userId,
+    type: 'order_placed',
+    title: `New Order Received: ${order.orderNumber}`,
+    message: `${actorUser?.name || order.deliveryAddress?.fullName || 'A customer'} placed a ₹${order.grandTotal} order (${(order.items || []).length} item(s)).`,
+    entityType: 'Order',
+    entityId: order._id,
+    actionUrl: `#admin-order/${order._id}`,
+  });
+
+  if (order.franchiseId) {
+    await sendNotification({
+      recipients: [order.franchiseId],
+      actorId: actorUser?._id || order.userId,
+      type: 'order_placed_franchise',
+      title: `New Order in Your Zone: ${order.orderNumber}`,
+      message: `Order ${order.orderNumber} (₹${order.grandTotal}) was placed with ${order.sellerName} in your franchise area.`,
+      entityType: 'Order',
+      entityId: order._id,
+      actionUrl: `#admin-order/${order._id}`,
+    });
+  }
+}
 
 /**
  * POST /api/orders/:id/verify-payment
@@ -685,30 +692,139 @@ exports.verifyOrderPayment = async (req, res) => {
       config: pgConfigDoc?.config || {},
     });
 
-    order.paymentStatus = verification.paymentStatus;
+    const clientReportedFailure = Boolean(req.body?.paymentFailed);
     order.paymentDetails = verification.raw || {};
-    if (verification.verified && order.orderStatus === 'placed') {
-      order.orderStatus = 'confirmed';
-      order.statusHistory.push({
-        status: 'confirmed',
-        note: 'Online payment verified',
-        updatedBy: req.user._id,
-        updatedByRole: 'system',
-        updatedAt: new Date(),
-      });
+
+    if (verification.verified) {
+      const wasUnplaced = ['payment_pending', 'failed'].includes(order.orderStatus);
+      order.paymentStatus = 'paid';
+      if (wasUnplaced) {
+        order.orderStatus = 'placed';
+        order.statusHistory.push({
+          status: 'placed',
+          note: 'Online payment verified; order placed',
+          updatedBy: req.user._id,
+          updatedByRole: 'system',
+          updatedAt: new Date(),
+        });
+      }
+      await order.save();
+      if (wasUnplaced) {
+        await notifyOrderRecipients(order, req.user);
+      }
+    } else if (verification.paymentStatus === 'failed' || clientReportedFailure) {
+      order.paymentStatus = 'failed';
+      if (order.orderStatus !== 'failed') {
+        order.orderStatus = 'failed';
+        order.statusHistory.push({
+          status: 'failed',
+          note: verification.failureReason || 'Online payment failed or was cancelled',
+          updatedBy: req.user._id,
+          updatedByRole: 'system',
+          updatedAt: new Date(),
+        });
+      }
+      await order.save();
+    } else {
+      order.paymentStatus = verification.paymentStatus || 'pending';
+      await order.save();
     }
-    await order.save();
 
     return res.status(200).json({
       status: 'success',
       data: order,
-      verified: verification.verified,
+      verified: Boolean(verification.verified),
+      paymentStatus: order.paymentStatus,
     });
   } catch (error) {
     console.error('verifyOrderPayment Error:', error);
     return res.status(error.statusCode || 500).json({
       status: 'error',
       message: error.message || 'Failed to verify payment.',
+    });
+  }
+};
+
+/**
+ * POST /api/orders/:id/repay
+ * Re-initiates online payment for a failed or payment_pending order.
+ */
+exports.repayOrder = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ status: 'error', message: 'Invalid order ID.' });
+    }
+
+    const order = await Order.findById(id);
+    if (!order) {
+      return res.status(404).json({ status: 'error', message: 'Order not found.' });
+    }
+
+    if (String(order.userId) !== String(req.user._id)) {
+      return res.status(403).json({ status: 'error', message: 'Unauthorized to repay this order.' });
+    }
+
+    if (order.paymentMethod === 'cod') {
+      return res.status(400).json({ status: 'error', message: 'COD orders do not require online repayment.' });
+    }
+
+    if (order.paymentStatus === 'paid') {
+      return res.status(400).json({ status: 'error', message: 'This order is already paid.' });
+    }
+
+    if (!['failed', 'payment_pending', 'placed'].includes(order.orderStatus)) {
+      return res.status(400).json({
+        status: 'error',
+        message: `Cannot retry payment when order is ${order.orderStatus}.`,
+      });
+    }
+
+    const gateway = getGatewayById(order.paymentMethod);
+    const pgConfigDoc = await PaymentGatewayConfig.findOne({ gatewayId: order.paymentMethod, isEnabled: true }).lean();
+    if (!gateway || !pgConfigDoc) {
+      return res.status(400).json({ status: 'error', message: 'Selected payment gateway is not currently enabled.' });
+    }
+
+    const retrySuffix = Date.now().toString(36).toUpperCase().slice(-5);
+    const gatewayOrderId = `${order.orderNumber}-R${retrySuffix}`;
+    const originUrl = req.headers.origin || `${req.protocol}://${req.get('host')}`;
+
+    const paymentResult = await gateway.handler.initiatePayment({
+      order,
+      user: req.user,
+      config: pgConfigDoc.config || {},
+      originUrl,
+      gatewayOrderId,
+    });
+
+    order.paymentGatewayOrderId = paymentResult.gatewayOrderId || gatewayOrderId;
+    order.paymentSessionId = paymentResult.paymentSessionId || '';
+    order.paymentDetails = paymentResult.raw || {};
+    order.paymentStatus = 'pending';
+    order.orderStatus = 'payment_pending';
+    order.statusHistory.push({
+      status: 'payment_pending',
+      note: 'Customer initiated payment retry',
+      updatedBy: req.user._id,
+      updatedByRole: 'customer',
+      updatedAt: new Date(),
+    });
+    await order.save();
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Payment session created. Complete payment to place your order.',
+      data: {
+        order,
+        payment: paymentResult,
+      },
+    });
+  } catch (error) {
+    console.error('repayOrder Error:', error);
+    return res.status(error.statusCode || 500).json({
+      status: 'error',
+      message: error.message || 'Failed to initiate repayment.',
     });
   }
 };
@@ -801,7 +917,7 @@ exports.cancelMyOrder = async (req, res) => {
       return res.status(403).json({ status: 'error', message: 'You can only cancel your own orders.' });
     }
 
-    if (!['placed', 'confirmed', 'packed'].includes(order.orderStatus)) {
+    if (!['payment_pending', 'placed', 'confirmed', 'packed'].includes(order.orderStatus)) {
       return res.status(400).json({
         status: 'error',
         message: `Order cannot be cancelled once it is ${order.orderStatus}.`,

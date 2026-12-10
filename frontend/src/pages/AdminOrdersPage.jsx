@@ -15,6 +15,7 @@ import {
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 import RowActionsMenu from '../components/RowActionsMenu';
+import PaymentGatewayLogo from '../components/PaymentGatewayLogo';
 import { setPageMeta } from '../utils/seo';
 
 export default function AdminOrdersPage({ onOpenOrder }) {
@@ -87,12 +88,14 @@ export default function AdminOrdersPage({ onOpenOrder }) {
 
   const statusBadge = (status) => {
     const map = {
+      payment_pending: 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400',
       placed: 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300',
       confirmed: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300',
       packed: 'bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300',
       shipped: 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300',
       delivered: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
       rejected: 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400',
+      failed: 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400',
       cancelled: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-400',
     };
     return map[status] || map.placed;
@@ -126,12 +129,14 @@ export default function AdminOrdersPage({ onOpenOrder }) {
             className="bg-white dark:bg-slate-900 text-xs text-slate-700 dark:text-slate-200 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 focus:outline-none focus:border-sky-500"
           >
             <option value="all">All Order Statuses</option>
+            <option value="payment_pending">Payment Pending</option>
             <option value="placed">Placed</option>
             <option value="confirmed">Approved / Confirmed</option>
             <option value="packed">Packed</option>
             <option value="shipped">Shipped</option>
             <option value="delivered">Delivered</option>
             <option value="rejected">Rejected</option>
+            <option value="failed">Failed</option>
             <option value="cancelled">Cancelled</option>
           </select>
 
@@ -215,7 +220,7 @@ export default function AdminOrdersPage({ onOpenOrder }) {
                     });
                   }
 
-                  if (!['rejected', 'delivered', 'cancelled'].includes(ord.orderStatus)) {
+                  if (!['rejected', 'delivered', 'cancelled', 'failed'].includes(ord.orderStatus)) {
                     rowActions.push({
                       label: 'Reject',
                       icon: XCircle,
@@ -231,7 +236,11 @@ export default function AdminOrdersPage({ onOpenOrder }) {
                     <tr
                       key={ord._id}
                       onClick={() => onOpenOrder?.(ord._id)}
-                      className="even:bg-slate-50 dark:even:bg-slate-800/50 hover:bg-sky-50/60 dark:hover:bg-sky-950/20 cursor-pointer transition-colors"
+                      className={`cursor-pointer transition-colors ${
+                        ord.orderStatus === 'failed' || ord.paymentStatus === 'failed'
+                          ? 'bg-rose-50/90 dark:bg-rose-950/35 hover:bg-rose-100/80 dark:hover:bg-rose-950/50'
+                          : 'even:bg-slate-50 dark:even:bg-slate-800/50 hover:bg-sky-50/60 dark:hover:bg-sky-950/20'
+                      }`}
                     >
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-1.5">
@@ -251,7 +260,7 @@ export default function AdminOrdersPage({ onOpenOrder }) {
                         <div className="flex items-center gap-2 mt-1 md:hidden">
                           <span className="font-bold text-slate-800 dark:text-slate-200">₹{ord.grandTotal}</span>
                           <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${statusBadge(ord.orderStatus)}`}>
-                            {ord.orderStatus}
+                            {ord.orderStatus.replace(/_/g, ' ')}
                           </span>
                         </div>
                       </td>
@@ -274,14 +283,17 @@ export default function AdminOrdersPage({ onOpenOrder }) {
 
                       <td className="py-3 px-4 hidden sm:table-cell">
                         <p className="font-extrabold text-slate-900 dark:text-white">₹{ord.grandTotal}</p>
-                        <p className="text-[11px] text-slate-400 uppercase">
-                          {ord.paymentMethod} • {ord.paymentStatus}
-                        </p>
+                        <div className="flex items-center gap-1.5 text-[11px] text-slate-400 uppercase mt-0.5">
+                          <PaymentGatewayLogo gatewayId={ord.paymentMethod} name={ord.paymentMethod} size="xs" />
+                          <span>
+                            {ord.paymentMethod} • {ord.paymentStatus}
+                          </span>
+                        </div>
                       </td>
 
                       <td className="py-3 px-4 hidden md:table-cell">
                         <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase ${statusBadge(ord.orderStatus)}`}>
-                          {ord.orderStatus}
+                          {ord.orderStatus.replace(/_/g, ' ')}
                         </span>
                       </td>
 

@@ -8,6 +8,7 @@ router.use(protect);
 router.post('/checkout-preview', orderController.checkoutPreview);
 router.post('/', orderController.createOrder);
 router.post('/:id/verify-payment', orderController.verifyOrderPayment);
+router.post('/:id/repay', orderController.repayOrder);
 router.post('/:id/cancel', orderController.cancelMyOrder);
 router.get('/my', orderController.getMyOrders);
 router.get('/', orderController.getOrders);

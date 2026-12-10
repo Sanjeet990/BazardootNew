@@ -18,28 +18,8 @@ import { useCart } from '../atoms/cartAtom';
 import { useAuth } from '../atoms/authAtom';
 import UserAddressModal from '../components/UserAddressModal';
 import { setPageMeta } from '../utils/seo';
-
-function loadCashfreeSdk() {
-  return new Promise((resolve, reject) => {
-    if (window.Cashfree) {
-      resolve(window.Cashfree);
-      return;
-    }
-    const existing = document.getElementById('bd-cashfree-sdk');
-    if (existing) {
-      existing.addEventListener('load', () => resolve(window.Cashfree));
-      existing.addEventListener('error', () => reject(new Error('Failed to load Cashfree SDK')));
-      return;
-    }
-    const script = document.createElement('script');
-    script.id = 'bd-cashfree-sdk';
-    script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
-    script.async = true;
-    script.onload = () => resolve(window.Cashfree);
-    script.onerror = () => reject(new Error('Failed to load Cashfree SDK'));
-    document.head.appendChild(script);
-  });
-}
+import { launchCashfreeCheckout } from '../utils/cashfreeSdk';
+import PaymentGatewayLogo from '../components/PaymentGatewayLogo';
 
 export default function CheckoutPage({ groupKey, onBackToCart, onOrderSuccess }) {
   const { groups, clearGroup } = useCart();
@@ -272,11 +252,10 @@ export default function CheckoutPage({ groupKey, onBackToCart, onOrderSuccess })
 
       if (selectedPaymentMethod === 'cashfree' && payment?.paymentSessionId) {
         try {
-          const Cashfree = await loadCashfreeSdk();
-          const cashfree = Cashfree({ mode: 'production' });
-          await cashfree.checkout({
+          await launchCashfreeCheckout({
+            orderId: order._id,
             paymentSessionId: payment.paymentSessionId,
-            redirectTarget: '_self',
+            mode: payment.mode,
           });
           return;
         } catch (sdkErr) {
@@ -544,7 +523,7 @@ export default function CheckoutPage({ groupKey, onBackToCart, onOrderSuccess })
               {paymentGateways.map((gw) => (
                 <label
                   key={gw.id}
-                  className={`flex items-start space-x-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
+                  className={`flex items-center space-x-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
                     selectedPaymentMethod === gw.id
                       ? 'bg-sky-50 dark:bg-sky-950/30 border-sky-600 ring-1 ring-sky-600'
                       : 'bg-slate-50/50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
@@ -555,9 +534,10 @@ export default function CheckoutPage({ groupKey, onBackToCart, onOrderSuccess })
                     name="paymentMethod"
                     checked={selectedPaymentMethod === gw.id}
                     onChange={() => setSelectedPaymentMethod(gw.id)}
-                    className="mt-1 text-sky-600"
+                    className="text-sky-600 shrink-0"
                   />
-                  <div>
+                  <PaymentGatewayLogo gatewayId={gw.id} logoUrl={gw.logoUrl} name={gw.name} size="md" />
+                  <div className="min-w-0">
                     <p className="text-xs font-extrabold text-slate-900 dark:text-white">{gw.name}</p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">{gw.description}</p>
                   </div>

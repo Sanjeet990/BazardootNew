@@ -1,3 +1,4 @@
+const cluster = require('cluster');
 const mongoose = require('mongoose');
 
 // @desc    Check API & Database Health
@@ -9,6 +10,10 @@ const getHealthStatus = async (req, res) => {
     status: 'ok',
     message: 'Bazardoot API server is running',
     environment: process.env.NODE_ENV || 'development',
+    worker: {
+      pid: process.pid,
+      id: cluster.worker ? cluster.worker.id : 'single',
+    },
     database: {
       status: dbStatus,
       name: mongoose.connection.name || 'bdnewdev'

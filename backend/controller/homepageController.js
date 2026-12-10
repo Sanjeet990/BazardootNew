@@ -314,7 +314,7 @@ async function hydrateWidgets(widgets = [], { includeUnapprovedProducts = false 
           isActive: true,
           ...(includeUnapprovedProducts ? {} : { isApproved: true }),
         })
-          .select('name slug coverImage mrp sellingPrice hasVariants variants isQuickProduct sellerName offerId')
+          .select('name slug coverImage mrp sellingPrice hasVariants variants isQuickProduct sellerId sellerName offerId stockQuantity trackInventory gstRate isGstInclusive isFreeShipping sellerShippingContribution shippingCharge weight weightUnit')
           .populate('offerId', 'name discountType discountValue startDate endDate isActive')
           .lean()
       : [],

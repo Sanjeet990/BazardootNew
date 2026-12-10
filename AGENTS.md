@@ -171,3 +171,23 @@ From the project root:
 - **`npm run build`**: Builds production frontend bundle into `/frontend/dist`.
 - **`npm start`**: Starts production Express server.
 - **`npm run install:all`**: Installs root, backend, and frontend dependencies.
+
+---
+
+## 8. Cluster Mode Architecture & Multi-Process Rules
+
+The Node.js backend runs in **Cluster Mode by default** (`backend/server.js` uses `node:cluster` to fork one worker per available CPU core, configurable via `CLUSTER_WORKERS` and `CLUSTER_ENABLED`). Every future backend feature MUST be designed to be 100% cluster-safe across multiple worker processes:
+
+1. **Stateless Workers (No Shared Mutable In-Memory State)**:
+   - NEVER store user sessions, OTPs, rate-limit counters, carts, locks, job queues, or mutable application state in process memory (`Map`, `Set`, module-level variables).
+   - Persist all shared or mutable state in MongoDB (or an external shared store). Read-only / immutable static caches (such as static geo lookups) are acceptable only if worker-local divergence is harmless.
+2. **Collision-Free File Uploads & Disk Writes**:
+   - All uploaded or generated filenames written to `backend/uploads/` MUST include a high-entropy random suffix alongside `Date.now()` (or a UUID/ObjectId) so concurrent workers never overwrite each other's files.
+3. **Database Connection Pooling**:
+   - Each worker maintains its own Mongoose connection pool (`MONGO_MAX_POOL_SIZE`, defaulting to `10` per worker in `backend/config/db.js`). Avoid setting high per-worker pool sizes that could exhaust MongoDB connections when multiplied by CPU count.
+4. **Background Jobs, Timers & Scheduled Tasks**:
+   - Do NOT register uncoordinated `setInterval` / cron jobs inside worker startup paths, as they would execute N times simultaneously (once per worker). Either run scheduled work on `cluster.isPrimary`, use distributed MongoDB locks/idempotent queries, or run a dedicated worker.
+5. **Real-Time / WebSockets (If Added Later)**:
+   - Never rely on single-process in-memory socket rooms; use a shared pub/sub adapter (e.g., Redis adapter) if WebSockets or SSE fan-out are introduced.
+6. **Graceful Shutdown**:
+   - Workers must cleanly close HTTP servers and MongoDB connections on `SIGTERM`, `SIGINT`, and primary IPC `'shutdown'` messages.

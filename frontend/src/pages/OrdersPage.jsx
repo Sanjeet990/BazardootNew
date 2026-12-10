@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Package,
@@ -12,10 +12,13 @@ import {
   XCircle,
   X,
   RotateCcw,
+  CreditCard,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 import { setPageMeta } from '../utils/seo';
+import { launchCashfreeCheckout } from '../utils/cashfreeSdk';
+import PaymentGatewayLogo from '../components/PaymentGatewayLogo';
 
 const STANDARD_STEPS = ['placed', 'confirmed', 'packed', 'shipped', 'delivered'];
 
@@ -74,6 +77,8 @@ export default function OrdersPage({ verifyOrderId = '', onBackToStore }) {
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
+  const [repayingOrderId, setRepayingOrderId] = useState(null);
+  const lastVerifiedHashRef = useRef('');
 
   // Return Request Modal state
   const [returnTargetOrder, setReturnTargetOrder] = useState(null);
@@ -114,21 +119,55 @@ export default function OrdersPage({ verifyOrderId = '', onBackToStore }) {
 
   useEffect(() => {
     if (verifyOrderId) {
+      const hashKey = typeof window !== 'undefined' ? window.location.hash : verifyOrderId;
+      if (lastVerifiedHashRef.current === hashKey) {
+        return;
+      }
+      lastVerifiedHashRef.current = hashKey;
+
+      const paymentFailed =
+        typeof window !== 'undefined' && window.location.hash.includes('payment_failed=1');
+      const toastId = `verify-order-${verifyOrderId}`;
       apiClient
-        .post(`/api/orders/${verifyOrderId}/verify-payment`)
+        .post(`/api/orders/${verifyOrderId}/verify-payment`, { paymentFailed })
         .then((res) => {
           if (res.data?.verified) {
-            toast.success('Payment verified and order confirmed!');
+            toast.success('Payment verified and order placed!', { toastId });
+          } else if (res.data?.paymentStatus === 'failed') {
+            toast.error('Payment failed. You can retry payment from your orders.', { toastId });
           } else {
-            toast.info('Payment status updated.');
+            toast.info('Payment status updated.', { toastId });
           }
         })
         .catch(() => {})
         .finally(() => fetchOrdersAndReturns());
     } else {
+      lastVerifiedHashRef.current = '';
       fetchOrdersAndReturns();
     }
   }, [verifyOrderId, fetchOrdersAndReturns]);
+
+  const handleRepay = async (order) => {
+    setRepayingOrderId(order._id);
+    try {
+      const res = await apiClient.post(`/api/orders/${order._id}/repay`);
+      const { payment } = res.data?.data || {};
+      if (order.paymentMethod === 'cashfree' && payment?.paymentSessionId) {
+        await launchCashfreeCheckout({
+          orderId: order._id,
+          paymentSessionId: payment.paymentSessionId,
+          mode: payment.mode,
+        });
+        return;
+      }
+      toast.info('Payment session created.');
+      fetchOrdersAndReturns();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Unable to initiate repayment.');
+    } finally {
+      setRepayingOrderId(null);
+    }
+  };
 
   const handleConfirmCancel = async () => {
     if (!cancelTarget) return;
@@ -269,9 +308,14 @@ export default function OrdersPage({ verifyOrderId = '', onBackToStore }) {
         ) : (
           <div className="space-y-4">
             {orders.map((ord) => {
-              const isTerminalNegative = ['rejected', 'cancelled'].includes(ord.orderStatus);
+              const isTerminalNegative = ['rejected', 'cancelled', 'failed'].includes(ord.orderStatus);
+              const isPaymentPending = ord.orderStatus === 'payment_pending';
               const currentStepIdx = STANDARD_STEPS.indexOf(ord.orderStatus);
-              const canCancel = ['placed', 'confirmed', 'packed'].includes(ord.orderStatus);
+              const canCancel = ['payment_pending', 'placed', 'confirmed', 'packed'].includes(ord.orderStatus);
+              const canRepay =
+                ord.paymentMethod !== 'cod' &&
+                ord.paymentStatus !== 'paid' &&
+                (['failed', 'payment_pending'].includes(ord.orderStatus) || ord.paymentStatus === 'failed');
               const eligibleReturnItems = getEligibleReturnItems(ord, returns);
               const latestDeadline = eligibleReturnItems.reduce(
                 (max, it) => (it.deadlineDate > max ? it.deadlineDate : max),
@@ -308,14 +352,19 @@ export default function OrdersPage({ verifyOrderId = '', onBackToStore }) {
                         className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                           ord.paymentStatus === 'paid' || ord.paymentStatus === 'refunded'
                             ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
+                            : ord.paymentStatus === 'failed'
+                            ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400'
                             : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400'
                         }`}
                       >
                         {ord.paymentStatus === 'paid' ? (
                           <CheckCircle2 className="w-3 h-3" />
+                        ) : ord.paymentStatus === 'failed' ? (
+                          <XCircle className="w-3 h-3" />
                         ) : (
                           <Clock className="w-3 h-3" />
                         )}
+                        <PaymentGatewayLogo gatewayId={ord.paymentMethod} name={ord.paymentMethod} size="xs" />
                         <span className="uppercase">
                           {ord.paymentMethod} • {ord.paymentStatus}
                         </span>
@@ -324,10 +373,12 @@ export default function OrdersPage({ verifyOrderId = '', onBackToStore }) {
                         className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase ${
                           isTerminalNegative
                             ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400'
+                            : isPaymentPending
+                            ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400'
                             : 'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300'
                         }`}
                       >
-                        {ord.orderStatus}
+                        {ord.orderStatus.replace(/_/g, ' ')}
                       </span>
                     </div>
                   </div>
@@ -396,17 +447,19 @@ export default function OrdersPage({ verifyOrderId = '', onBackToStore }) {
 
                       {Array.isArray(ord.statusHistory) && ord.statusHistory.length > 0 && (
                         <div className="pt-2 border-t border-slate-200/70 dark:border-slate-700/60 space-y-1.5">
-                          {ord.statusHistory.map((h, hIdx) => (
-                            <div key={hIdx} className="flex items-center justify-between gap-2 text-[11px]">
-                              <span className="text-slate-700 dark:text-slate-300">
-                                <strong className="uppercase">{h.status}</strong>
-                                {h.note ? ` — ${h.note}` : ''}
-                              </span>
-                              <span className="text-slate-400 shrink-0">
-                                {new Date(h.updatedAt).toLocaleString()}
-                              </span>
-                            </div>
-                          ))}
+                          {[...ord.statusHistory]
+                            .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
+                            .map((h, hIdx) => (
+                              <div key={hIdx} className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className="text-slate-700 dark:text-slate-300">
+                                  <strong className="uppercase">{String(h.status || '').replace(/_/g, ' ')}</strong>
+                                  {h.note ? ` — ${h.note}` : ''}
+                                </span>
+                                <span className="text-slate-400 shrink-0">
+                                  {new Date(h.updatedAt).toLocaleString()}
+                                </span>
+                              </div>
+                            ))}
                         </div>
                       )}
                     </div>
@@ -433,6 +486,17 @@ export default function OrdersPage({ verifyOrderId = '', onBackToStore }) {
                       </div>
 
                       <div className="flex items-center gap-2.5">
+                        {canRepay && (
+                          <button
+                            type="button"
+                            disabled={repayingOrderId === ord._id}
+                            onClick={() => handleRepay(ord)}
+                            className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition-colors disabled:opacity-50"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                            <span>{repayingOrderId === ord._id ? 'Opening...' : 'Repay Now'}</span>
+                          </button>
+                        )}
                         {eligibleReturnItems.length > 0 && (
                           <button
                             type="button"
