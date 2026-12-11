@@ -10,6 +10,7 @@ const OFFER_PRODUCT_READ_ROLES = [...OFFER_MANAGER_ROLES, 'customer_support_mana
 router.use(protect);
 
 router.get('/seller/:sellerId', restrictTo(...OFFER_PRODUCT_READ_ROLES), offerController.getSellerOffers);
+router.get('/lookup/sellers', restrictTo(...OFFER_MANAGER_ROLES), offerController.lookupOfferSellers);
 router.get('/', restrictTo(...OFFER_MANAGER_ROLES), offerController.getOffers);
 router.get('/:id', restrictTo(...OFFER_MANAGER_ROLES), offerController.getOfferById);
 router.post('/', restrictTo(...OFFER_MANAGER_ROLES), offerController.createOffer);

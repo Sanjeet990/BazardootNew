@@ -45,6 +45,10 @@ export default function AdminReturnDetailsPage({ returnId, onBack }) {
   }, [loadReturn]);
 
   const handleUpdateStatus = async () => {
+    if (nextStatus === 'rejected' && !note.trim()) {
+      toast.error('Please enter a rejection reason before rejecting this return request.');
+      return;
+    }
     setSaving(true);
     try {
       const res = await apiClient.patch(`/api/returns/${returnId}/status`, {
@@ -184,9 +188,12 @@ export default function AdminReturnDetailsPage({ returnId, onBack }) {
               rows={2}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Status note to customer..."
+              placeholder={nextStatus === 'rejected' ? 'Rejection reason (required, sent to customer)...' : 'Status note to customer...'}
               className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white"
             />
+            {nextStatus === 'rejected' && !note.trim() && (
+              <p className="text-[11px] text-rose-500">Rejection reason is required and will be sent to the customer.</p>
+            )}
             <button
               type="button"
               disabled={saving}

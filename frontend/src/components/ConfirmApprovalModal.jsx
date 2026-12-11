@@ -51,12 +51,12 @@ export default function ConfirmApprovalModal({
 
         <div className="space-y-1.5">
           <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-            {nextApproved ? 'Approve Product' : 'Unapprove Product'}
+            {nextApproved ? 'Approve Product' : 'Reject Product'}
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
             {nextApproved
               ? 'Approving this product makes it eligible for live storefront listing under its seller.'
-              : 'Unapproving this product removes its approval status until reviewed again.'}
+              : 'Rejecting this product will mark it as rejected (not pending). The seller will be notified with your reason and can appeal or edit & resubmit.'}
           </p>
           {productName && (
             <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 break-words">
@@ -67,17 +67,24 @@ export default function ConfirmApprovalModal({
 
         <div className="space-y-1.5">
           <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Approval Note (Optional)
+            {nextApproved ? 'Approval Note (Optional)' : 'Rejection Reason (Required)'}
           </label>
           <textarea
             rows={2}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder={
-              nextApproved ? 'e.g., Verified pricing, GST, and images.' : 'e.g., Please update product images or HSN code.'
+              nextApproved
+                ? 'e.g., Verified pricing, GST, and images.'
+                : 'e.g., Please update product images or HSN code. (required)'
             }
             className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-sky-500"
           />
+          {!nextApproved && !note.trim() && (
+            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+              A reason is required so the seller can understand what to fix.
+            </p>
+          )}
         </div>
 
         <div className="flex items-center justify-end space-x-3 pt-1">
@@ -90,8 +97,8 @@ export default function ConfirmApprovalModal({
             Cancel
           </button>
           <button
-            onClick={() => onConfirm(note)}
-            disabled={loading}
+            onClick={() => onConfirm(note.trim())}
+            disabled={loading || (!nextApproved && !note.trim())}
             type="button"
             className={`inline-flex items-center space-x-1.5 px-5 py-2.5 rounded-xl text-white text-xs font-bold transition-all shadow-md active:scale-[0.98] disabled:opacity-50 ${
               nextApproved
@@ -100,7 +107,7 @@ export default function ConfirmApprovalModal({
             }`}
           >
             {nextApproved ? <CheckCircle2 className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
-            <span>{loading ? 'Updating...' : nextApproved ? 'Approve Product' : 'Unapprove Product'}</span>
+            <span>{loading ? 'Updating...' : nextApproved ? 'Approve Product' : 'Reject Product'}</span>
           </button>
         </div>
       </div>

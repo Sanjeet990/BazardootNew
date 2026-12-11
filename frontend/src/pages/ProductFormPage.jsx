@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   ArrowLeft,
   Save,
@@ -88,6 +88,10 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
   const [sellerId, setSellerId] = useState('');
   const [isQuickProduct, setIsQuickProduct] = useState(false);
   const [isApproved, setIsApproved] = useState(false);
+  const [approvalStatus, setApprovalStatus] = useState('pending');
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [appealReason, setAppealReason] = useState('');
+  const [appealedAt, setAppealedAt] = useState(null);
   const [approvedByName, setApprovedByName] = useState('');
   const [approvedAt, setApprovedAt] = useState(null);
   const [approvalNote, setApprovalNote] = useState('');
@@ -119,6 +123,7 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
   // Pricing, GST & Commission
   const [mrp, setMrp] = useState('');
   const [sellingPrice, setSellingPrice] = useState('');
+  const sellingPriceTouchedRef = useRef(false);
   const [costPrice, setCostPrice] = useState('');
   const [gstSlab, setGstSlab] = useState('');
   const [gstRate, setGstRate] = useState(0);
@@ -199,6 +204,10 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
             setSellerId(p.sellerId?._id || p.sellerId || '');
             setIsQuickProduct(Boolean(p.isQuickProduct));
             setIsApproved(Boolean(p.isApproved));
+            setApprovalStatus(p.approvalStatus || (p.isApproved ? 'approved' : 'pending'));
+            setRejectionReason(p.rejectionReason || '');
+            setAppealReason(p.appealReason || '');
+            setAppealedAt(p.appealedAt || null);
             setApprovedByName(p.approvedBy?.name || '');
             setApprovedAt(p.approvedAt || null);
             setApprovalNote(p.approvalNote || '');
@@ -225,6 +234,7 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
 
             setMrp(p.mrp ?? '');
             setSellingPrice(p.sellingPrice ?? '');
+            sellingPriceTouchedRef.current = true;
             setCostPrice(p.costPrice ?? '');
             setGstSlab(p.gstSlab?._id || p.gstSlab || '');
             setGstRate(p.gstRate ?? 0);
@@ -276,6 +286,7 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
             setMetaKeywords(p.metaKeywords || '');
           }
         } else {
+          sellingPriceTouchedRef.current = false;
           if (isSellerRole && user?._id) {
             setSellerId(user._id);
           } else if (sellerList.length === 1) {
@@ -307,7 +318,21 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
       try {
         const offersRes = await apiClient.get(`/api/offers/seller/${sellerId}`);
         if (!active) return;
-        setSellerOffers(offersRes.data?.data || []);
+        const items = offersRes.data?.data || [];
+        setSellerOffers(items);
+        // If the product already has an offer attached that is no longer applicable
+        // for this seller (e.g. offer scope changed), clear it so the form stays consistent.
+        setOfferId((prev) => {
+          if (!prev) return prev;
+          const stillApplicable = items.some((o) => String(o._id) === String(prev));
+          if (!stillApplicable) {
+            setTimeout(() => {
+              toast.warning('Previously applied offer is no longer applicable for this seller and was cleared.');
+            }, 0);
+            return '';
+          }
+          return prev;
+        });
       } catch {
         // Non-fatal
       }
@@ -589,9 +614,11 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
       });
       const updated = res.data?.data;
       setIsApproved(Boolean(updated?.isApproved ?? nextApproved));
+      setApprovalStatus(updated?.approvalStatus || (nextApproved ? 'approved' : 'rejected'));
+      setRejectionReason(updated?.rejectionReason || (!nextApproved ? note : ''));
       setApprovalNote(updated?.approvalNote || note || '');
       setApprovedAt(updated?.approvedAt || null);
-      toast.success(nextApproved ? 'Product approved.' : 'Product unapproved.');
+      toast.success(nextApproved ? 'Product approved.' : 'Product rejected.');
       setApprovalModalOpen(false);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to update approval status.');
@@ -723,6 +750,54 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
 
   const aiModalMeta = AI_TASK_META[aiTask] || AI_TASK_META.product_content;
 
+  const categoryNameOptions = useMemo(() => {
+    const names = (Array.isArray(categories) ? categories : [])
+      .map((c) => String(c?.name || '').trim())
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b));
+    return names.map((n) => ({ value: n, label: n }));
+  }, [categories]);
+
+  const suggestedCategoryNames = useMemo(() => {
+    const picked = new Set();
+
+    // Keep already-selected product categories first.
+    if (selectedCategoryName) picked.add(selectedCategoryName);
+    if (Array.isArray(subCategoryIds) && subCategoryIds.length > 0) {
+      for (const id of subCategoryIds) {
+        const cat = (categories || []).find((c) => String(c._id) === String(id));
+        if (cat?.name) picked.add(String(cat.name).trim());
+      }
+    }
+    if (picked.size > 0) return Array.from(picked);
+
+    // Auto-suggest from product details when no category is selected yet.
+    const hay = `${name || ''} ${brand || ''} ${shortDescription || ''} ${(tags || []).join(' ')} ${(highlights || []).join(' ')}`
+      .toLowerCase()
+      .trim();
+    if (!hay) return [];
+    const tokens = hay.split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
+    const scored = [];
+    for (const cat of categories || []) {
+      const cname = String(cat?.name || '').trim();
+      if (!cname) continue;
+      const lower = cname.toLowerCase();
+      let score = 0;
+      const nameLower = String(name || '').toLowerCase();
+      if (nameLower && (nameLower.includes(lower) || lower.includes(nameLower))) score += 8;
+      for (const t of tokens) {
+        if (lower.includes(t) || t.includes(lower)) score += 2;
+      }
+      const desc = String(cat?.description || '').toLowerCase();
+      for (const t of tokens) {
+        if (desc && desc.includes(t)) score += 1;
+      }
+      if (score >= 2) scored.push({ name: cname, score });
+    }
+    scored.sort((a, b) => b.score - a.score);
+    return scored.slice(0, 3).map((s) => s.name);
+  }, [selectedCategoryName, subCategoryIds, categories, name, brand, shortDescription, tags, highlights]);
+
   const aiFields =
     aiTask === 'product_seo'
       ? [
@@ -734,7 +809,17 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
             placeholder: 'e.g. Organic Darjeeling Green Tea 250g',
             required: true,
           },
-          { key: 'category', label: 'Category', type: 'text', defaultValue: selectedCategoryName },
+          {
+            key: 'category',
+            label: 'Categories',
+            type: 'multiselect',
+            defaultValue: suggestedCategoryNames,
+            options: categoryNameOptions,
+            hint:
+              suggestedCategoryNames.length > 0
+                ? 'Auto-suggested from product details / selected product categories. You can select multiple.'
+                : 'Select one or more categories to guide the AI.',
+          },
           {
             key: 'keywords',
             label: 'Focus keywords / benefits',
@@ -761,7 +846,17 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
             placeholder: 'e.g. Organic Darjeeling Green Tea 250g',
             required: true,
           },
-          { key: 'category', label: 'Category', type: 'text', defaultValue: selectedCategoryName },
+          {
+            key: 'category',
+            label: 'Categories',
+            type: 'multiselect',
+            defaultValue: suggestedCategoryNames,
+            options: categoryNameOptions,
+            hint:
+              suggestedCategoryNames.length > 0
+                ? 'Auto-suggested from product details / selected product categories. You can select multiple.'
+                : 'Select one or more categories to guide the AI.',
+          },
           {
             key: 'keywords',
             label: 'Known attributes / pack details',
@@ -786,7 +881,17 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
             placeholder: 'e.g. Organic Darjeeling Green Tea 250g',
             required: true,
           },
-          { key: 'category', label: 'Category', type: 'text', defaultValue: selectedCategoryName },
+          {
+            key: 'category',
+            label: 'Categories',
+            type: 'multiselect',
+            defaultValue: suggestedCategoryNames,
+            options: categoryNameOptions,
+            hint:
+              suggestedCategoryNames.length > 0
+                ? 'Auto-suggested from product details / selected product categories. You can select multiple.'
+                : 'Select one or more categories to guide the AI.',
+          },
           { key: 'brand', label: 'Brand', type: 'text', defaultValue: brand },
           {
             key: 'keywords',
@@ -858,13 +963,15 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
               {!isNew && (
                 <span
                   className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                    isApproved
+                    approvalStatus === 'approved'
                       ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
-                      : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400'
+                      : approvalStatus === 'rejected'
+                        ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400'
+                        : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400'
                   }`}
                 >
-                  {isApproved ? <CheckCircle2 className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
-                  <span>{isApproved ? 'Approved' : 'Pending Approval'}</span>
+                  {approvalStatus === 'approved' ? <CheckCircle2 className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
+                  <span>{approvalStatus === 'approved' ? 'Approved' : approvalStatus === 'rejected' ? 'Rejected' : 'Pending Approval'}</span>
                 </span>
               )}
             </div>
@@ -883,13 +990,13 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
               type="button"
               onClick={() => setApprovalModalOpen(true)}
               className={`inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
-                isApproved
-                  ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800 hover:bg-amber-100'
+                approvalStatus === 'approved'
+                  ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800 hover:bg-rose-100'
                   : 'bg-emerald-600 hover:bg-emerald-500 text-white'
               }`}
             >
-              {isApproved ? <XCircle className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-              <span>{isApproved ? 'Unapprove' : 'Approve'}</span>
+              {approvalStatus === 'approved' ? <XCircle className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+              <span>{approvalStatus === 'approved' ? 'Reject' : 'Approve'}</span>
             </button>
           )}
 
@@ -1368,7 +1475,13 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
                   step="0.01"
                   min="0"
                   value={mrp}
-                  onChange={(e) => setMrp(e.target.value)}
+                  onChange={(e) => {
+                    const nextMrp = e.target.value;
+                    setMrp(nextMrp);
+                    if (isNew && !sellingPriceTouchedRef.current) {
+                      setSellingPrice(nextMrp);
+                    }
+                  }}
                   disabled={!isEditing}
                   placeholder="0.00"
                   className={inputCls}
@@ -1382,7 +1495,11 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
                   step="0.01"
                   min="0"
                   value={sellingPrice}
-                  onChange={(e) => setSellingPrice(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setSellingPrice(next);
+                    sellingPriceTouchedRef.current = !(isNew && next === '');
+                  }}
                   disabled={!isEditing}
                   placeholder="0.00"
                   className={inputCls}

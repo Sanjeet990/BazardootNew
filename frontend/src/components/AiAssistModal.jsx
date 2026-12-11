@@ -156,12 +156,16 @@ export default function AiAssistModal({
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
 
-  // Reset the form whenever the modal opens with fresh context.
+  // Reset the form whenever the modal opens with fresh context/task.
   useEffect(() => {
     if (!isOpen) return;
     const initial = {};
     fields.forEach((field) => {
-      initial[field.key] = field.defaultValue ?? '';
+      if (field.type === 'multiselect') {
+        initial[field.key] = Array.isArray(field.defaultValue) ? field.defaultValue : [];
+      } else {
+        initial[field.key] = field.defaultValue ?? '';
+      }
     });
     setValues(initial);
     setResult(null);
@@ -169,7 +173,7 @@ export default function AiAssistModal({
     setCopied(false);
     setLoading(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, taskId]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -196,7 +200,12 @@ export default function AiAssistModal({
   };
 
   const generate = async () => {
-    const missing = fields.find((field) => field.required && !String(values[field.key] || '').trim());
+    const missing = fields.find((field) => {
+      if (!field.required) return false;
+      const v = values[field.key];
+      if (Array.isArray(v)) return v.length === 0;
+      return !String(v || '').trim();
+    });
     if (missing) {
       toast.warning(`${missing.label} is required.`);
       return;
@@ -330,6 +339,46 @@ export default function AiAssistModal({
                           );
                         })}
                       </select>
+                    ) : field.type === 'multiselect' ? (
+                      <div
+                        id={`ai-field-${field.key}`}
+                        className={`${fieldClass} max-h-40 overflow-y-auto space-y-1.5 py-2`}
+                        role="group"
+                        aria-label={field.label}
+                      >
+                        {(field.options || []).length === 0 ? (
+                          <p className="text-[11px] text-slate-400 dark:text-slate-500">No options available.</p>
+                        ) : (
+                          (field.options || []).map((option) => {
+                            const value = typeof option === 'string' ? option : option.value;
+                            const label = typeof option === 'string' ? option : option.label;
+                            const selected = Array.isArray(values[field.key]) && values[field.key].includes(value);
+                            return (
+                              <label key={value} className="flex items-center space-x-2 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={selected}
+                                  disabled={loading}
+                                  onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    setValues((prev) => {
+                                      const current = Array.isArray(prev[field.key]) ? prev[field.key] : [];
+                                      return {
+                                        ...prev,
+                                        [field.key]: checked
+                                          ? [...current, value]
+                                          : current.filter((v) => v !== value),
+                                      };
+                                    });
+                                  }}
+                                  className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-sky-600 focus:ring-sky-500"
+                                />
+                                <span className="text-xs text-slate-700 dark:text-slate-200">{label}</span>
+                              </label>
+                            );
+                          })
+                        )}
+                      </div>
                     ) : (
                       <input
                         id={`ai-field-${field.key}`}

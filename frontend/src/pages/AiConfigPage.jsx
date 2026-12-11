@@ -474,8 +474,8 @@ export default function AiConfigPage() {
 
       {/* ============================ IMAGE AI ============================ */}
       {tab === 'image' && (
-        <div className="flex-1 flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl">
-          <div className="p-4 sm:p-5 space-y-4 flex-1">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl">
+          <div className="p-4 sm:p-5 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center space-x-1.5">
@@ -648,8 +648,8 @@ export default function AiConfigPage() {
 
       {/* ============================ TEXT AI ============================ */}
       {tab === 'text' && (
-        <div className="flex-1 flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl">
-          <div className="p-4 sm:p-5 space-y-4 flex-1">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl">
+          <div className="p-4 sm:p-5 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center space-x-1.5">

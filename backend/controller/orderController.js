@@ -1217,7 +1217,14 @@ exports.updateOrderStatus = async (req, res) => {
 
     const prevStatus = order.orderStatus;
     const prevPaymentStatus = order.paymentStatus;
-    const note = String(req.body?.note || '').trim() || `Order marked as ${nextStatus}`;
+    const note = String(req.body?.note || '').trim();
+    if (['rejected', 'cancelled'].includes(nextStatus) && !note) {
+      return res.status(400).json({
+        status: 'error',
+        message: `A reason is required when ${nextStatus === 'rejected' ? 'rejecting' : 'cancelling'} an order.`,
+      });
+    }
+    const statusNote = note || `Order marked as ${nextStatus}`;
 
     order.orderStatus = nextStatus;
     if (nextStatus === 'delivered' && !order.deliveredAt) {
@@ -1229,7 +1236,7 @@ exports.updateOrderStatus = async (req, res) => {
 
     order.statusHistory.push({
       status: nextStatus,
-      note,
+      note: statusNote,
       updatedBy: req.user._id,
       updatedByRole: role,
       updatedAt: new Date(),
@@ -1297,7 +1304,7 @@ exports.updateOrderStatus = async (req, res) => {
       actorId: req.user._id,
       type: 'order_status_updated',
       title: `Order ${order.orderNumber} ${nextStatus.toUpperCase()}`,
-      message: `Your order ${order.orderNumber} is now ${nextStatus}. ${note}`,
+      message: `Your order ${order.orderNumber} is now ${nextStatus}. ${statusNote}`,
       entityType: 'Order',
       entityId: order._id,
       actionUrl: '#orders',

@@ -23,6 +23,7 @@ router.get('/:id', productController.getProductById);
 router.post('/', productController.createProduct);
 router.put('/:id', productController.updateProduct);
 router.patch('/:id/approval', restrictTo(...APPROVER_ROLES), productController.toggleProductApproval);
+router.post('/:id/appeal', restrictTo('seller'), productController.appealProductApproval);
 router.patch('/:id/status', productController.toggleProductStatus);
 router.delete('/:id', productController.deleteProduct);
 

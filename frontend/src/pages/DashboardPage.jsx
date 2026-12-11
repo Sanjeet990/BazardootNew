@@ -289,6 +289,13 @@ const MENU_SCHEMA = [
         breadcrumb: ['Dashboard', 'Catalog', 'Products'],
       },
       {
+        id: 'pending_products',
+        label: 'Pending Product Requests',
+        icon: ClipboardCheck,
+        roles: ['super_admin', 'admin', 'spm', 'dpm', 'customer_support_manager'],
+        breadcrumb: ['Dashboard', 'Catalog', 'Pending Product Requests'],
+      },
+      {
         id: 'orders',
         label: 'Orders',
         icon: ShoppingBag,
@@ -544,6 +551,7 @@ export default function DashboardPage({
   // Selected Product ID ('new' or ObjectId) when viewing/adding/editing on a separate page
   const [selectedProductId, setSelectedProductId] = useState(viewingProductId);
   const [productInitialMode, setProductInitialMode] = useState('view');
+  const [productReturnMenu, setProductReturnMenu] = useState('products');
   // Selected Order ID when viewing order details
   const [selectedOrderId, setSelectedOrderId] = useState(viewingOrderId);
   // Selected Return ID when viewing return details
@@ -1455,7 +1463,7 @@ export default function DashboardPage({
                 </button>
               </div>
 
-              {/* Search & Status Filters */}
+              {/* Search & Filters */}
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
                 <div className="relative flex-1 sm:flex-initial">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1470,6 +1478,32 @@ export default function DashboardPage({
                     className="w-full sm:w-60 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
                   />
                 </div>
+
+                <select
+                  value={usersRoleFilter}
+                  onChange={(e) => {
+                    setUsersRoleFilter(e.target.value);
+                    setUsersPage(1);
+                  }}
+                  className="w-full sm:w-auto bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none"
+                >
+                  <option value="all">All Roles</option>
+                  <option value="super_admin">Super Admin</option>
+                  <option value="admin">Admin</option>
+                  <option value="spm">SPM</option>
+                  <option value="dpm">DPM</option>
+                  <option value="franchise">Franchise</option>
+                  <option value="seller">Seller</option>
+                  <option value="sales_manager">Sales Manager</option>
+                  <option value="sales_executive">Sales Executive</option>
+                  <option value="billing_manager">Billing Manager</option>
+                  <option value="billing_executive">Billing Executive</option>
+                  <option value="customer_support_manager">Customer Support Manager</option>
+                  <option value="customer_support_agent">Customer Support Agent</option>
+                  <option value="warehouse_manager">Warehouse Manager</option>
+                  <option value="delivery_partner">Delivery Partner</option>
+                  <option value="customer">Customer</option>
+                </select>
 
                 <select
                   value={usersStatusFilter}
@@ -2994,6 +3028,26 @@ export default function DashboardPage({
           activeMenuId === 'products' && (
             <ProductsPage
               onOpenForm={(id, mode = 'view') => {
+                setProductReturnMenu('products');
+                setProductInitialMode(mode);
+                setSelectedProductId(id);
+                onNavigate?.(`products/${id}`);
+              }}
+            />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedProductId &&
+          activeMenuId === 'pending_products' && (
+            <ProductsPage
+              pendingOnly
+              onOpenForm={(id, mode = 'view') => {
+                setProductReturnMenu('pending_products');
                 setProductInitialMode(mode);
                 setSelectedProductId(id);
                 onNavigate?.(`products/${id}`);
@@ -3012,8 +3066,9 @@ export default function DashboardPage({
               productId={selectedProductId}
               initialMode={selectedProductId === 'new' ? 'add' : productInitialMode}
               onBack={() => {
+                const returnMenu = productReturnMenu || 'products';
                 setSelectedProductId(null);
-                onNavigate?.('dashboard/products', true);
+                onNavigate?.(`dashboard/${returnMenu}`, true);
               }}
             />
           )}

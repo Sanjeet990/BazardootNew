@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   ArrowLeft,
   PlusCircle,
@@ -7,6 +7,10 @@ import {
   Save,
   Edit,
   Ticket,
+  Search,
+  X,
+  User,
+  Store,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
@@ -35,15 +39,171 @@ export default function CouponFormPage({ couponId, initialCoupon = 'view', onBac
   const [userScope, setUserScope] = useState('all');
   const [specificUserId, setSpecificUserId] = useState('');
   const [productScope, setProductScope] = useState('all');
-  const [productIds, setProductIds] = useState('');
-  const [categoryIds, setCategoryIds] = useState('');
+  const [selectedProducts, setSelectedProducts] = useState([]);
+  const [productQuery, setProductQuery] = useState('');
+  const [productResults, setProductResults] = useState([]);
+  const [productSearching, setProductSearching] = useState(false);
+  const [productDropdownOpen, setProductDropdownOpen] = useState(false);
+  const productBoxRef = useRef(null);
+
+  const [selectedCategories, setSelectedCategories] = useState([]);
+  const [categoryQuery, setCategoryQuery] = useState('');
+  const [categoryResults, setCategoryResults] = useState([]);
+  const [categorySearching, setCategorySearching] = useState(false);
+  const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
+  const categoryBoxRef = useRef(null);
+
   const [sellerId, setSellerId] = useState('');
   const [sellerName, setSellerName] = useState('');
+  const [selectedSeller, setSelectedSeller] = useState(null);
+  const [sellerQuery, setSellerQuery] = useState('');
+  const [sellerResults, setSellerResults] = useState([]);
+  const [sellerSearching, setSellerSearching] = useState(false);
+  const [sellerDropdownOpen, setSellerDropdownOpen] = useState(false);
+  const sellerBoxRef = useRef(null);
+
+  const [selectedUser, setSelectedUser] = useState(null);
+  const [userQuery, setUserQuery] = useState('');
+  const [userResults, setUserResults] = useState([]);
+  const [userSearching, setUserSearching] = useState(false);
+  const [userDropdownOpen, setUserDropdownOpen] = useState(false);
+  const userBoxRef = useRef(null);
+
   const [isActive, setIsActive] = useState(true);
 
   useEffect(() => {
     setIsEditing(!isEdit || initialCoupon === 'edit');
   }, [isEdit, initialCoupon]);
+
+  useEffect(() => {
+    const handleOutside = (event) => {
+      if (sellerBoxRef.current && !sellerBoxRef.current.contains(event.target)) {
+        setSellerDropdownOpen(false);
+      }
+      if (userBoxRef.current && !userBoxRef.current.contains(event.target)) {
+        setUserDropdownOpen(false);
+      }
+      if (productBoxRef.current && !productBoxRef.current.contains(event.target)) {
+        setProductDropdownOpen(false);
+      }
+      if (categoryBoxRef.current && !categoryBoxRef.current.contains(event.target)) {
+        setCategoryDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  useEffect(() => {
+    if (!isEditing) return;
+    const q = sellerQuery.trim();
+    if (q.length < 2) {
+      setSellerResults([]);
+      setSellerSearching(false);
+      return undefined;
+    }
+
+    let active = true;
+    setSellerSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiClient.get('/api/coupons/lookup/sellers', { params: { search: q } });
+        if (!active) return;
+        setSellerResults(Array.isArray(res.data?.data) ? res.data.data : []);
+      } catch (err) {
+        if (active) {
+          setSellerResults([]);
+        }
+      } finally {
+        if (active) setSellerSearching(false);
+      }
+    }, 300);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [sellerQuery, isEditing]);
+
+  useEffect(() => {
+    if (!isEditing || userScope !== 'specific') return;
+    const q = userQuery.trim();
+    if (q.length < 2) {
+      setUserResults([]);
+      setUserSearching(false);
+      return undefined;
+    }
+
+    let active = true;
+    setUserSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiClient.get('/api/coupons/lookup/users', { params: { search: q } });
+        if (!active) return;
+        setUserResults(Array.isArray(res.data?.data) ? res.data.data : []);
+      } catch (err) {
+        if (active) {
+          setUserResults([]);
+        }
+      } finally {
+        if (active) setUserSearching(false);
+      }
+    }, 300);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [userQuery, userScope, isEditing]);
+
+  useEffect(() => {
+    if (!isEditing || productScope !== 'specific') return;
+    const q = productQuery.trim();
+    if (q.length < 2) {
+      setProductResults([]);
+      setProductSearching(false);
+      return undefined;
+    }
+    let active = true;
+    setProductSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiClient.get('/api/coupons/lookup/products', { params: { search: q } });
+        if (!active) return;
+        setProductResults(Array.isArray(res.data?.data) ? res.data.data : []);
+      } catch (err) {
+        if (active) setProductResults([]);
+      } finally {
+        if (active) setProductSearching(false);
+      }
+    }, 300);
+    return () => { active = false; clearTimeout(timer); };
+  }, [productQuery, productScope, isEditing]);
+
+  useEffect(() => {
+    if (!isEditing || productScope !== 'specific') return;
+    const q = categoryQuery.trim();
+    if (q.length < 1) {
+      // allow listing categories with short query? keep simple: require 1 char
+      setCategoryResults([]);
+      setCategorySearching(false);
+      return undefined;
+    }
+    let active = true;
+    setCategorySearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiClient.get('/api/coupons/lookup/categories', { params: { search: q } });
+        if (!active) return;
+        setCategoryResults(Array.isArray(res.data?.data) ? res.data.data : []);
+      } catch (err) {
+        if (active) setCategoryResults([]);
+      } finally {
+        if (active) setCategorySearching(false);
+      }
+    }, 300);
+    return () => { active = false; clearTimeout(timer); };
+  }, [categoryQuery, productScope, isEditing]);
 
   useEffect(() => {
     let active = true;
@@ -55,6 +215,13 @@ export default function CouponFormPage({ couponId, initialCoupon = 'view', onBac
           if (!active) return;
           const coupon = res.data?.data;
           if (coupon) {
+            const sellerObj = coupon.sellerId && typeof coupon.sellerId === 'object' ? coupon.sellerId : null;
+            const sellerIdValue = sellerObj ? sellerObj._id : (coupon.sellerId || '');
+            const resolvedSellerName = coupon.sellerName || sellerObj?.sellerStoreAddress?.businessName || sellerObj?.name || '';
+
+            const userObj = coupon.specificUserId && typeof coupon.specificUserId === 'object' ? coupon.specificUserId : null;
+            const specificUserIdValue = userObj ? userObj._id : (coupon.specificUserId || '');
+
             setCode(coupon.code || '');
             setDescription(coupon.description || '');
             setDiscountType(coupon.discountType || 'flat');
@@ -64,12 +231,46 @@ export default function CouponFormPage({ couponId, initialCoupon = 'view', onBac
             setValidFrom(coupon.validFrom ? new Date(coupon.validFrom).toISOString().slice(0, 16) : '');
             setValidTo(coupon.validTo ? new Date(coupon.validTo).toISOString().slice(0, 16) : '');
             setUserScope(coupon.userScope || 'all');
-            setSpecificUserId(coupon.specificUserId || '');
+            setSpecificUserId(specificUserIdValue || '');
+            setSelectedUser(userObj ? { _id: userObj._id, name: userObj.name || '', email: userObj.email || '', mobile: userObj.mobile || '' } : null);
+            setUserQuery('');
+            setUserResults([]);
+            setUserDropdownOpen(false);
             setProductScope(coupon.productScope || 'all');
-            setProductIds((Array.isArray(coupon.productIds) ? coupon.productIds : []).map((p) => String(p)).join(', '));
-            setCategoryIds((Array.isArray(coupon.categoryIds) ? coupon.categoryIds : []).map((c) => String(c)).join(', '));
-            setSellerId(coupon.sellerId || '');
-            setSellerName(coupon.sellerName || '');
+            const productIdsArr = (Array.isArray(coupon.productIds) ? coupon.productIds : []).map((p) => String((p && p._id) || p)).filter(Boolean);
+            const categoryIdsArr = (Array.isArray(coupon.categoryIds) ? coupon.categoryIds : []).map((c) => String((c && c._id) || c)).filter(Boolean);
+            if (productIdsArr.length > 0) {
+              const prodDetails = await Promise.all(productIdsArr.map(async (id) => {
+                try { const r = await apiClient.get(`/api/products/${id}`); const p = r.data?.data; return p ? { _id: p._id, name: p.name || '', sku: p.sku || '' } : { _id: id, name: id }; } catch { return { _id: id, name: id }; }
+              }));
+              if (active) setSelectedProducts(prodDetails);
+            } else {
+              setSelectedProducts([]);
+            }
+            if (categoryIdsArr.length > 0) {
+              const catDetails = await Promise.all(categoryIdsArr.map(async (id) => {
+                try { const r = await apiClient.get(`/api/categories/${id}`); const c = r.data?.data; return c ? { _id: c._id, name: c.name || '' } : { _id: id, name: id }; } catch { return { _id: id, name: id }; }
+              }));
+              if (active) setSelectedCategories(catDetails);
+            } else {
+              setSelectedCategories([]);
+            }
+            setProductQuery('');
+            setCategoryQuery('');
+            setProductResults([]);
+            setCategoryResults([]);
+            setSellerId(sellerIdValue || '');
+            setSellerName(resolvedSellerName || '');
+            setSelectedSeller(sellerIdValue ? {
+              _id: sellerIdValue,
+              name: sellerObj?.name || resolvedSellerName || '',
+              email: sellerObj?.email || '',
+              mobile: sellerObj?.mobile || '',
+              businessName: sellerObj?.sellerStoreAddress?.businessName || '',
+            } : null);
+            setSellerQuery('');
+            setSellerResults([]);
+            setSellerDropdownOpen(false);
             setIsActive(Boolean(coupon.isActive));
           }
         } else {
@@ -83,11 +284,25 @@ export default function CouponFormPage({ couponId, initialCoupon = 'view', onBac
           setValidTo('');
           setUserScope('all');
           setSpecificUserId('');
+          setSelectedUser(null);
+          setUserQuery('');
+          setUserResults([]);
+          setUserDropdownOpen(false);
           setProductScope('all');
-          setProductIds('');
-          setCategoryIds('');
+          setSelectedProducts([]);
+          setProductQuery('');
+          setProductResults([]);
+          setProductDropdownOpen(false);
+          setSelectedCategories([]);
+          setCategoryQuery('');
+          setCategoryResults([]);
+          setCategoryDropdownOpen(false);
           setSellerId('');
           setSellerName('');
+          setSelectedSeller(null);
+          setSellerQuery('');
+          setSellerResults([]);
+          setSellerDropdownOpen(false);
           setIsActive(true);
         }
       } catch (err) {
@@ -104,6 +319,16 @@ export default function CouponFormPage({ couponId, initialCoupon = 'view', onBac
     };
   }, [isEdit, couponId]);
 
+  useEffect(() => {
+    if (userScope !== 'specific') {
+      setSelectedUser(null);
+      setSpecificUserId('');
+      setUserQuery('');
+      setUserResults([]);
+      setUserDropdownOpen(false);
+    }
+  }, [userScope]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!code.trim()) {
@@ -116,6 +341,10 @@ export default function CouponFormPage({ couponId, initialCoupon = 'view', onBac
     }
     if (!validFrom || !validTo) {
       toast.warning('Please fill in the Valid From and Valid To date times.');
+      return;
+    }
+    if (userScope === 'specific' && !specificUserId) {
+      toast.warning('Please select a specific user for this coupon.');
       return;
     }
 
@@ -133,8 +362,8 @@ export default function CouponFormPage({ couponId, initialCoupon = 'view', onBac
         userScope,
         specificUserId: userScope === 'specific' ? specificUserId || null : null,
         productScope,
-        productIds: productScope === 'specific' ? productIds.split(',').map((p) => p.trim()).filter(Boolean) : [],
-        categoryIds: productScope === 'specific' ? categoryIds.split(',').map((c) => c.trim()).filter(Boolean) : [],
+        productIds: productScope === 'specific' ? selectedProducts.map((p) => String(p._id || p)).filter(Boolean) : [],
+        categoryIds: productScope === 'specific' ? selectedCategories.map((c) => String(c._id || c)).filter(Boolean) : [],
         sellerId: sellerId || null,
         sellerName,
         isActive,
@@ -308,6 +537,28 @@ export default function CouponFormPage({ couponId, initialCoupon = 'view', onBac
               <p className="text-[11px] font-semibold text-slate-400 uppercase">Status</p>
               <p className="mt-1 text-sm font-bold text-slate-800 dark:text-slate-200">{isActive ? 'Active' : 'Inactive'}</p>
             </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800">
+              <p className="text-[11px] font-semibold text-slate-400 uppercase">Seller</p>
+              <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white truncate">
+                {selectedSeller?.businessName || selectedSeller?.name || sellerName || 'All sellers / platform'}
+              </p>
+              {(selectedSeller?.email || selectedSeller?.mobile) && (
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {[selectedSeller?.email, selectedSeller?.mobile].filter(Boolean).join(' · ')}
+                </p>
+              )}
+            </div>
+            {userScope === 'specific' && (
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800">
+                <p className="text-[11px] font-semibold text-slate-400 uppercase">Specific User</p>
+                <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {selectedUser?.name || 'Selected user'}
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {[selectedUser?.email, selectedUser?.mobile].filter(Boolean).join(' · ') || specificUserId || '—'}
+                </p>
+              </div>
+            )}
           </div>
         </div>
       ) : (
@@ -467,75 +718,371 @@ export default function CouponFormPage({ couponId, initialCoupon = 'view', onBac
           </div>
 
           {userScope === 'specific' && (
-            <div>
+            <div ref={userBoxRef} className="relative">
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Specific User ID
+                Specific User <span className="text-rose-500">*</span>
               </label>
-              <input
-                type="text"
-                value={specificUserId}
-                onChange={(e) => setSpecificUserId(e.target.value)}
-                placeholder="User id"
-                className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
-              />
+
+              {selectedUser || specificUserId ? (
+                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/20">
+                  <div className="min-w-0 flex items-start gap-2.5">
+                    <div className="mt-0.5 w-8 h-8 rounded-lg bg-white dark:bg-slate-900 border border-sky-100 dark:border-sky-900/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                      <User className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
+                        {selectedUser?.name || 'Selected user'}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {[selectedUser?.email, selectedUser?.mobile].filter(Boolean).join(' · ') || specificUserId || 'No contact info'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedUser(null);
+                      setSpecificUserId('');
+                      setUserQuery('');
+                      setUserResults([]);
+                      setUserDropdownOpen(false);
+                    }}
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors shrink-0"
+                    aria-label="Remove selected user"
+                    title="Remove selected user"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <input
+                      type="text"
+                      value={userQuery}
+                      onChange={(e) => {
+                        setUserQuery(e.target.value);
+                        setUserDropdownOpen(true);
+                      }}
+                      onFocus={() => setUserDropdownOpen(true)}
+                      placeholder="Search user by name, email, or mobile..."
+                      className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
+                    />
+                    {userSearching && (
+                      <RefreshCw className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-sky-500 animate-spin" />
+                    )}
+                  </div>
+
+                  {userDropdownOpen && userQuery.trim().length >= 2 && (
+                    <div className="absolute z-30 mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg overflow-hidden">
+                      {userSearching ? (
+                        <div className="px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400">Searching users...</div>
+                      ) : userResults.length === 0 ? (
+                        <div className="px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400">No users found.</div>
+                      ) : (
+                        <div className="max-h-56 overflow-y-auto py-1">
+                          {userResults.map((u) => (
+                            <button
+                              key={u._id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedUser(u);
+                                setSpecificUserId(u._id);
+                                setUserQuery('');
+                                setUserResults([]);
+                                setUserDropdownOpen(false);
+                              }}
+                              className="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                            >
+                              <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
+                                {u.name || 'Unnamed user'}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                {[u.email, u.mobile].filter(Boolean).join(' · ') || 'No contact info'}
+                              </p>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <p className="mt-1.5 text-[11px] text-slate-400">Type at least 2 characters to search and select a user.</p>
+                </>
+              )}
             </div>
           )}
 
           {productScope === 'specific' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
+              {/* Products picker */}
+              <div ref={productBoxRef} className="relative">
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Product IDs (comma separated)
+                  Products
                 </label>
-                <input
-                  type="text"
-                  value={productIds}
-                  onChange={(e) => setProductIds(e.target.value)}
-                  placeholder="e.g. 6612..., 6613..."
-                  className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
-                />
+
+                {selectedProducts.length > 0 && (
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {selectedProducts.map((p) => (
+                      <span key={p._id} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900/60 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                        <span className="max-w-[180px] truncate">{p.name || p._id}</span>
+                        {isEditing && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedProducts((prev) => prev.filter((x) => String(x._id) !== String(p._id)))}
+                            className="text-sky-500 hover:text-rose-500"
+                            aria-label={`Remove ${p.name || 'product'}`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {isEditing ? (
+                  <>
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                      <input
+                        type="text"
+                        value={productQuery}
+                        onChange={(e) => { setProductQuery(e.target.value); setProductDropdownOpen(true); }}
+                        onFocus={() => setProductDropdownOpen(true)}
+                        placeholder="Search product by name, SKU, brand..."
+                        className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
+                      />
+                      {productSearching && <RefreshCw className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-sky-500 animate-spin" />}
+                    </div>
+
+                    {productDropdownOpen && productQuery.trim().length >= 2 && (
+                      <div className="absolute z-30 mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg overflow-hidden">
+                        {productSearching ? (
+                          <div className="px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400">Searching products...</div>
+                        ) : productResults.length === 0 ? (
+                          <div className="px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400">No products found.</div>
+                        ) : (
+                          <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                            {productResults.map((p) => {
+                              const already = selectedProducts.some((x) => String(x._id) === String(p._id));
+                              return (
+                                <button
+                                  key={p._id}
+                                  type="button"
+                                  onClick={() => {
+                                    if (!already) setSelectedProducts((prev) => [...prev, p]);
+                                    setProductQuery('');
+                                    setProductResults([]);
+                                    setProductDropdownOpen(false);
+                                  }}
+                                  className="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
+                                  disabled={already}
+                                >
+                                  <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
+                                    {p.name || 'Unnamed product'} {already ? <span className="text-[10px] text-slate-400">(selected)</span> : null}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                    {[p.sku ? `SKU: ${p.sku}` : null, p.brand || null].filter(Boolean).join(' • ') || 'No SKU/brand'}
+                                  </p>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    <p className="mt-1.5 text-[11px] text-slate-400">Type at least 2 characters to search and select products.</p>
+                  </>
+                ) : (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{selectedProducts.length === 0 ? 'No specific products selected.' : ''}</p>
+                )}
               </div>
-              <div>
+
+              {/* Categories picker */}
+              <div ref={categoryBoxRef} className="relative">
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Category IDs (comma separated)
+                  Categories
                 </label>
-                <input
-                  type="text"
-                  value={categoryIds}
-                  onChange={(e) => setCategoryIds(e.target.value)}
-                  placeholder="e.g. 6612..., 6613..."
-                  className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
-                />
+
+                {selectedCategories.length > 0 && (
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {selectedCategories.map((c) => (
+                      <span key={c._id} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-50 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-900/60 text-[11px] font-semibold text-violet-700 dark:text-violet-300">
+                        <span className="max-w-[180px] truncate">{c.name || c._id}</span>
+                        {isEditing && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedCategories((prev) => prev.filter((x) => String(x._id) !== String(c._id)))}
+                            className="text-violet-500 hover:text-rose-500"
+                            aria-label={`Remove ${c.name || 'category'}`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {isEditing ? (
+                  <>
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                      <input
+                        type="text"
+                        value={categoryQuery}
+                        onChange={(e) => { setCategoryQuery(e.target.value); setCategoryDropdownOpen(true); }}
+                        onFocus={() => setCategoryDropdownOpen(true)}
+                        placeholder="Search category by name..."
+                        className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
+                      />
+                      {categorySearching && <RefreshCw className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-sky-500 animate-spin" />}
+                    </div>
+
+                    {categoryDropdownOpen && categoryQuery.trim().length >= 1 && (
+                      <div className="absolute z-30 mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg overflow-hidden">
+                        {categorySearching ? (
+                          <div className="px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400">Searching categories...</div>
+                        ) : categoryResults.length === 0 ? (
+                          <div className="px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400">No categories found.</div>
+                        ) : (
+                          <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                            {categoryResults.map((c) => {
+                              const already = selectedCategories.some((x) => String(x._id) === String(c._id));
+                              return (
+                                <button
+                                  key={c._id}
+                                  type="button"
+                                  onClick={() => {
+                                    if (!already) setSelectedCategories((prev) => [...prev, c]);
+                                    setCategoryQuery('');
+                                    setCategoryResults([]);
+                                    setCategoryDropdownOpen(false);
+                                  }}
+                                  className="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
+                                  disabled={already}
+                                >
+                                  <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
+                                    {c.name || 'Unnamed category'} {already ? <span className="text-[10px] text-slate-400">(selected)</span> : null}
+                                  </p>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    <p className="mt-1.5 text-[11px] text-slate-400">Type to search and select categories.</p>
+                  </>
+                ) : (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{selectedCategories.length === 0 ? 'No specific categories selected.' : ''}</p>
+                )}
               </div>
             </div>
           )}
 
           {/* Seller scoping */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Seller
-              </label>
-              <input
-                type="text"
-                value={sellerId}
-                onChange={(e) => setSellerId(e.target.value)}
-                placeholder="Seller user id (empty = available for everyone)"
-                className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                Seller Name
-              </label>
-              <input
-                type="text"
-                value={sellerName}
-                onChange={(e) => setSellerName(e.target.value)}
-                placeholder="Seller name"
-                className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
-              />
-            </div>
+          <div ref={sellerBoxRef} className="relative">
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+              Seller <span className="text-slate-400 font-normal">(optional)</span>
+            </label>
+
+            {selectedSeller || sellerId ? (
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/20">
+                <div className="min-w-0 flex items-start gap-2.5">
+                  <div className="mt-0.5 w-8 h-8 rounded-lg bg-white dark:bg-slate-900 border border-emerald-100 dark:border-emerald-900/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                    <Store className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
+                      {selectedSeller?.businessName || selectedSeller?.name || sellerName || 'Selected seller'}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {[
+                        selectedSeller?.name && selectedSeller?.businessName ? selectedSeller.name : null,
+                        selectedSeller?.email,
+                        selectedSeller?.mobile,
+                      ].filter(Boolean).join(' · ') || sellerName || 'Seller linked'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSeller(null);
+                    setSellerId('');
+                    setSellerName('');
+                    setSellerQuery('');
+                    setSellerResults([]);
+                    setSellerDropdownOpen(false);
+                  }}
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors shrink-0"
+                  aria-label="Remove selected seller"
+                  title="Remove selected seller"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type="text"
+                    value={sellerQuery}
+                    onChange={(e) => {
+                      setSellerQuery(e.target.value);
+                      setSellerDropdownOpen(true);
+                    }}
+                    onFocus={() => setSellerDropdownOpen(true)}
+                    placeholder="Search seller by name, business, email, or mobile..."
+                    className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
+                  />
+                  {sellerSearching && (
+                    <RefreshCw className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-sky-500 animate-spin" />
+                  )}
+                </div>
+
+                {sellerDropdownOpen && sellerQuery.trim().length >= 2 && (
+                  <div className="absolute z-30 mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg overflow-hidden">
+                    {sellerSearching ? (
+                      <div className="px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400">Searching sellers...</div>
+                    ) : sellerResults.length === 0 ? (
+                      <div className="px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400">No sellers found.</div>
+                    ) : (
+                      <div className="max-h-56 overflow-y-auto py-1">
+                        {sellerResults.map((s) => (
+                          <button
+                            key={s._id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedSeller(s);
+                              setSellerId(s._id);
+                              setSellerName(s.businessName || s.name || '');
+                              setSellerQuery('');
+                              setSellerResults([]);
+                              setSellerDropdownOpen(false);
+                            }}
+                            className="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                          >
+                            <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
+                              {s.businessName || s.name || 'Unnamed seller'}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {[s.name && s.businessName ? s.name : null, s.email, s.mobile].filter(Boolean).join(' · ') || 'No contact info'}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <p className="mt-1.5 text-[11px] text-slate-400">Search and select a seller. Leave empty to make the coupon available for everyone.</p>
+              </>
+            )}
           </div>
 
           {/* Status */}

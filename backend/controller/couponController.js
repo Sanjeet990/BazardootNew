@@ -1,4 +1,7 @@
 const Coupon = require('../models/Coupon');
+const User = require('../models/User');
+const Product = require('../models/Product');
+const Category = require('../models/Category');
 
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -60,6 +63,153 @@ exports.getCoupons = async (req, res) => {
 };
 
 /**
+ * GET /api/coupons/lookup/sellers?search=
+ * Lightweight seller search for coupon form (returns minimal fields).
+ */
+exports.lookupCouponSellers = async (req, res) => {
+  try {
+    const search = String(req.query.search || '').trim();
+    const filter = { roles: 'seller' };
+
+    if (search) {
+      const regex = new RegExp(escapeRegex(search), 'i');
+      filter.$or = [
+        { name: regex },
+        { email: regex },
+        { mobile: regex },
+        { 'sellerStoreAddress.businessName': regex },
+      ];
+    }
+
+    const sellers = await User.find(filter)
+      .select('name email mobile sellerStoreAddress.businessName isActive')
+      .sort({ name: 1 })
+      .limit(20)
+      .lean();
+
+    return res.status(200).json({
+      status: 'success',
+      data: sellers.map((s) => ({
+        _id: s._id,
+        name: s.name || '',
+        email: s.email || '',
+        mobile: s.mobile || '',
+        businessName: s?.sellerStoreAddress?.businessName || '',
+        isActive: Boolean(s.isActive),
+      })),
+    });
+  } catch (error) {
+    console.error('lookupCouponSellers Error:', error);
+    return res.status(500).json({ status: 'error', message: 'Failed to search sellers.' });
+  }
+};
+
+/**
+ * GET /api/coupons/lookup/users?search=
+ * Lightweight user search for coupon "specific user" selection (returns minimal fields).
+ */
+exports.lookupCouponUsers = async (req, res) => {
+  try {
+    const search = String(req.query.search || '').trim();
+    if (!search) {
+      return res.status(200).json({ status: 'success', data: [] });
+    }
+
+    const regex = new RegExp(escapeRegex(search), 'i');
+    const users = await User.find({
+      $or: [{ name: regex }, { email: regex }, { mobile: regex }],
+    })
+      .select('name email mobile isActive roles')
+      .sort({ name: 1 })
+      .limit(20)
+      .lean();
+
+    return res.status(200).json({
+      status: 'success',
+      data: users.map((u) => ({
+        _id: u._id,
+        name: u.name || '',
+        email: u.email || '',
+        mobile: u.mobile || '',
+        isActive: Boolean(u.isActive),
+        roles: Array.isArray(u.roles) ? u.roles : [],
+      })),
+    });
+  } catch (error) {
+    console.error('lookupCouponUsers Error:', error);
+    return res.status(500).json({ status: 'error', message: 'Failed to search users.' });
+  }
+};
+
+/**
+ * GET /api/coupons/lookup/products?search=
+ * Lightweight product search for coupon form.
+ */
+exports.lookupCouponProducts = async (req, res) => {
+  try {
+    const search = String(req.query.search || '').trim();
+    if (!search) {
+      return res.status(200).json({ status: 'success', data: [] });
+    }
+    const regex = new RegExp(escapeRegex(search), 'i');
+    const products = await Product.find({
+      $or: [{ name: regex }, { sku: regex }, { brand: regex }, { slug: regex }],
+    })
+      .select('name sku brand sellingPrice isActive approvalStatus isApproved')
+      .sort({ name: 1 })
+      .limit(20)
+      .lean();
+
+    return res.status(200).json({
+      status: 'success',
+      data: products.map((p) => ({
+        _id: p._id,
+        name: p.name || '',
+        sku: p.sku || '',
+        brand: p.brand || '',
+        sellingPrice: p.sellingPrice ?? null,
+        isActive: Boolean(p.isActive),
+        approvalStatus: p.approvalStatus || (p.isApproved ? 'approved' : 'pending'),
+      })),
+    });
+  } catch (error) {
+    console.error('lookupCouponProducts Error:', error);
+    return res.status(500).json({ status: 'error', message: 'Failed to search products.' });
+  }
+};
+
+/**
+ * GET /api/coupons/lookup/categories?search=
+ * Lightweight category search for coupon form.
+ */
+exports.lookupCouponCategories = async (req, res) => {
+  try {
+    const search = String(req.query.search || '').trim();
+    const filter = {};
+    if (search) {
+      filter.name = new RegExp(escapeRegex(search), 'i');
+    }
+    const categories = await Category.find(filter)
+      .select('name isActive')
+      .sort({ name: 1 })
+      .limit(20)
+      .lean();
+
+    return res.status(200).json({
+      status: 'success',
+      data: categories.map((c) => ({
+        _id: c._id,
+        name: c.name || '',
+        isActive: Boolean(c.isActive),
+      })),
+    });
+  } catch (error) {
+    console.error('lookupCouponCategories Error:', error);
+    return res.status(500).json({ status: 'error', message: 'Failed to search categories.' });
+  }
+};
+
+/**
  * GET /api/coupons/seller/:sellerId
  * Coupons available to a seller: admin-created coupons (sellerId null) + seller-specific coupons.
  */
@@ -92,7 +242,9 @@ exports.getSellerCoupons = async (req, res) => {
 exports.getCouponById = async (req, res) => {
   try {
     const { id } = req.params;
-    const coupon = await Coupon.findById(id);
+    const coupon = await Coupon.findById(id)
+      .populate('specificUserId', 'name email mobile')
+      .populate('sellerId', 'name email mobile sellerStoreAddress.businessName');
 
     if (!coupon) {
       return res.status(404).json({ status: 'error', message: 'Coupon not found.' });

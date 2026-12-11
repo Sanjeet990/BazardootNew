@@ -56,6 +56,10 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
 
   const handleUpdateStatus = async (overrideStatus = null) => {
     const targetStatus = overrideStatus || nextStatus;
+    if (['rejected', 'cancelled'].includes(String(targetStatus)) && !statusNote.trim()) {
+      toast.error(`Please enter a reason before ${targetStatus === 'rejected' ? 'rejecting' : 'cancelling'} this order.`);
+      return;
+    }
     setSaving(true);
     try {
       const res = await apiClient.patch(`/api/orders/${orderId}/status`, {
@@ -334,15 +338,18 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
             </div>
             <div>
               <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Status Note (Sent to Customer)
+                Status Note (Sent to Customer) {['rejected', 'cancelled'].includes(String(nextStatus)) ? <span className="text-rose-500">*</span> : null}
               </label>
               <textarea
                 rows={2}
                 value={statusNote}
                 onChange={(e) => setStatusNote(e.target.value)}
-                placeholder="e.g., Dispatched via courier..."
+                placeholder={['rejected', 'cancelled'].includes(String(nextStatus)) ? 'Reason is required for rejection/cancellation...' : 'e.g., Dispatched via courier...'}
                 className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white"
               />
+              {['rejected', 'cancelled'].includes(String(nextStatus)) && !statusNote.trim() && (
+                <p className="mt-1 text-[11px] text-rose-500">Reason is required and will be sent to the customer.</p>
+              )}
             </div>
             <button
               type="button"

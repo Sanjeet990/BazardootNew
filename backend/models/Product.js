@@ -73,6 +73,40 @@ const ProductSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    approvalStatus: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected'],
+      default: 'pending',
+      index: true,
+    },
+    rejectionReason: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    rejectedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    rejectedAt: {
+      type: Date,
+      default: null,
+    },
+    appealReason: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    appealedAt: {
+      type: Date,
+      default: null,
+    },
+    appealedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
     isActive: {
       type: Boolean,
       default: true,

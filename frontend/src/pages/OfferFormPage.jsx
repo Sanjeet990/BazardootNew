@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   ArrowLeft,
   PlusCircle,
@@ -8,6 +8,9 @@ import {
   Save,
   Edit,
   Tag,
+  Search,
+  X,
+  Store,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
@@ -36,11 +39,80 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
   const [district, setDistrict] = useState('');
   const [sellerId, setSellerId] = useState('');
   const [sellerName, setSellerName] = useState('');
+  const [selectedSeller, setSelectedSeller] = useState(null);
+  const [sellerQuery, setSellerQuery] = useState('');
+  const [sellerResults, setSellerResults] = useState([]);
+  const [sellerSearching, setSellerSearching] = useState(false);
+  const [sellerDropdownOpen, setSellerDropdownOpen] = useState(false);
+  const sellerBoxRef = useRef(null);
+
+  const [statesList, setStatesList] = useState([]);
+  const [statesLoading, setStatesLoading] = useState(false);
+
   const [isActive, setIsActive] = useState(true);
 
   useEffect(() => {
     setIsEditing(!isEdit || initialOffer === 'edit');
   }, [isEdit, initialOffer]);
+
+  useEffect(() => {
+    const handleOutside = (event) => {
+      if (sellerBoxRef.current && !sellerBoxRef.current.contains(event.target)) {
+        setSellerDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    async function fetchStates() {
+      setStatesLoading(true);
+      try {
+        const res = await apiClient.get('/api/states');
+        if (!active) return;
+        setStatesList(Array.isArray(res.data?.data?.states) ? res.data.data.states : []);
+      } catch {
+        if (active) setStatesList([]);
+      } finally {
+        if (active) setStatesLoading(false);
+      }
+    }
+    fetchStates();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isEditing || scope !== 'seller') return;
+    const q = sellerQuery.trim();
+    if (q.length < 2) {
+      setSellerResults([]);
+      setSellerSearching(false);
+      return undefined;
+    }
+
+    let active = true;
+    setSellerSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiClient.get('/api/offers/lookup/sellers', { params: { search: q } });
+        if (!active) return;
+        setSellerResults(Array.isArray(res.data?.data) ? res.data.data : []);
+      } catch {
+        if (active) setSellerResults([]);
+      } finally {
+        if (active) setSellerSearching(false);
+      }
+    }, 300);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [sellerQuery, isEditing, scope]);
 
   useEffect(() => {
     let active = true;
@@ -52,6 +124,10 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
           if (!active) return;
           const offer = res.data?.data;
           if (offer) {
+            const sellerObj = offer.sellerId && typeof offer.sellerId === 'object' ? offer.sellerId : null;
+            const sellerIdValue = sellerObj ? sellerObj._id : (offer.sellerId || '');
+            const resolvedSellerName = offer.sellerName || sellerObj?.sellerStoreAddress?.businessName || sellerObj?.name || '';
+
             setName(offer.name || '');
             setDescription(offer.description || '');
             setDiscountType(offer.discountType || 'flat');
@@ -61,8 +137,18 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
             setScope(offer.scope || 'global');
             setState(offer.state || '');
             setDistrict(offer.district || '');
-            setSellerId(offer.sellerId || '');
-            setSellerName(offer.sellerName || '');
+            setSellerId(sellerIdValue || '');
+            setSellerName(resolvedSellerName || '');
+            setSelectedSeller(sellerIdValue ? {
+              _id: sellerIdValue,
+              name: sellerObj?.name || resolvedSellerName || '',
+              email: sellerObj?.email || '',
+              mobile: sellerObj?.mobile || '',
+              businessName: sellerObj?.sellerStoreAddress?.businessName || '',
+            } : null);
+            setSellerQuery('');
+            setSellerResults([]);
+            setSellerDropdownOpen(false);
             setIsActive(Boolean(offer.isActive));
           }
         } else {
@@ -77,6 +163,10 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
           setDistrict('');
           setSellerId('');
           setSellerName('');
+          setSelectedSeller(null);
+          setSellerQuery('');
+          setSellerResults([]);
+          setSellerDropdownOpen(false);
           setIsActive(true);
         }
       } catch (err) {
@@ -93,6 +183,28 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
     };
   }, [isEdit, offerId]);
 
+  const handleScopeChange = (nextScope) => {
+    setScope(nextScope);
+    if (nextScope !== 'state' && nextScope !== 'district') {
+      setState('');
+      setDistrict('');
+    }
+    if (nextScope === 'state') {
+      setDistrict('');
+    }
+    if (nextScope !== 'seller') {
+      setSellerId('');
+      setSellerName('');
+      setSelectedSeller(null);
+      setSellerQuery('');
+      setSellerResults([]);
+      setSellerDropdownOpen(false);
+    }
+  };
+
+  const selectedStateObj = statesList.find((s) => s.name === state) || null;
+  const districtOptions = Array.isArray(selectedStateObj?.districts) ? selectedStateObj.districts : [];
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!name.trim()) {
@@ -105,6 +217,18 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
     }
     if (!startDate || !endDate) {
       toast.warning('Please fill in the Offer Start Date Time and End Date Time.');
+      return;
+    }
+    if (scope === 'state' && !state) {
+      toast.warning('Please select a state.');
+      return;
+    }
+    if (scope === 'district' && (!state || !district)) {
+      toast.warning('Please select a state and district.');
+      return;
+    }
+    if (scope === 'seller' && !sellerId) {
+      toast.warning('Please select a seller.');
       return;
     }
 
@@ -321,15 +445,28 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
               </div>
             )}
             {scope === 'district' && (
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800">
-                <p className="text-[11px] font-semibold text-slate-400 uppercase">District</p>
-                <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">{district || '—'}</p>
-              </div>
+              <>
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800">
+                  <p className="text-[11px] font-semibold text-slate-400 uppercase">State</p>
+                  <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">{state || '—'}</p>
+                </div>
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800">
+                  <p className="text-[11px] font-semibold text-slate-400 uppercase">District</p>
+                  <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">{district || '—'}</p>
+                </div>
+              </>
             )}
             {scope === 'seller' && (
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800">
                 <p className="text-[11px] font-semibold text-slate-400 uppercase">Seller</p>
-                <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">{sellerName || sellerId || '—'}</p>
+                <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {selectedSeller?.businessName || selectedSeller?.name || sellerName || '—'}
+                </p>
+                {(selectedSeller?.email || selectedSeller?.mobile) && (
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {[selectedSeller?.email, selectedSeller?.mobile].filter(Boolean).join(' · ')}
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -438,7 +575,7 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
                 <button
                   key={opt}
                   type="button"
-                  onClick={() => setScope(opt)}
+                  onClick={() => handleScopeChange(opt)}
                   className={`px-4 py-2.5 rounded-xl border text-xs font-bold uppercase tracking-wide transition-all ${
                     scope === opt
                       ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400'
@@ -453,60 +590,174 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
             {scope === 'state' && (
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  State
+                  State <span className="text-rose-500">*</span>
                 </label>
-                <input
-                  type="text"
+                <select
                   value={state}
-                  onChange={(e) => setState(e.target.value)}
-                  placeholder="e.g. Maharashtra"
+                  onChange={(e) => {
+                    setState(e.target.value);
+                    setDistrict('');
+                  }}
                   className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
-                />
+                >
+                  <option value="">{statesLoading ? 'Loading states...' : 'Select state'}</option>
+                  {state && !statesList.some((s) => s.name === state) && (
+                    <option value={state}>{state}</option>
+                  )}
+                  {statesList.map((s) => (
+                    <option key={s._id || s.code || s.name} value={s.name}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
 
             {scope === 'district' && (
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  District
-                </label>
-                <input
-                  type="text"
-                  value={district}
-                  onChange={(e) => setDistrict(e.target.value)}
-                  placeholder="e.g. Pune"
-                  className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
-                />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    State <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={state}
+                    onChange={(e) => {
+                      setState(e.target.value);
+                      setDistrict('');
+                    }}
+                    className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
+                  >
+                    <option value="">{statesLoading ? 'Loading states...' : 'Select state'}</option>
+                    {state && !statesList.some((s) => s.name === state) && (
+                      <option value={state}>{state}</option>
+                    )}
+                    {statesList.map((s) => (
+                      <option key={s._id || s.code || s.name} value={s.name}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    District <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={district}
+                    onChange={(e) => setDistrict(e.target.value)}
+                    disabled={!state}
+                    className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500 disabled:opacity-60"
+                  >
+                    <option value="">{state ? 'Select district' : 'Select state first'}</option>
+                    {district && !districtOptions.includes(district) && (
+                      <option value={district}>{district}</option>
+                    )}
+                    {districtOptions.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             )}
 
             {scope === 'seller' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Seller User ID <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={sellerId}
-                    onChange={(e) => setSellerId(e.target.value)}
-                    placeholder="Seller user id"
-                    className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Seller Name
-                  </label>
-                  <input
-                    type="text"
-                    value={sellerName}
-                    onChange={(e) => setSellerName(e.target.value)}
-                    placeholder="Seller name"
-                    className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
-                  />
-                </div>
+              <div ref={sellerBoxRef} className="relative">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Seller <span className="text-rose-500">*</span>
+                </label>
+
+                {selectedSeller || sellerId ? (
+                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/20">
+                    <div className="min-w-0 flex items-start gap-2.5">
+                      <div className="mt-0.5 w-8 h-8 rounded-lg bg-white dark:bg-slate-900 border border-emerald-100 dark:border-emerald-900/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                        <Store className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
+                          {selectedSeller?.businessName || selectedSeller?.name || sellerName || 'Selected seller'}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {[selectedSeller?.name && selectedSeller?.businessName ? selectedSeller.name : null, selectedSeller?.email, selectedSeller?.mobile].filter(Boolean).join(' · ') || sellerName || 'Seller linked'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedSeller(null);
+                        setSellerId('');
+                        setSellerName('');
+                        setSellerQuery('');
+                        setSellerResults([]);
+                        setSellerDropdownOpen(false);
+                      }}
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors shrink-0"
+                      aria-label="Remove selected seller"
+                      title="Remove selected seller"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                      <input
+                        type="text"
+                        value={sellerQuery}
+                        onChange={(e) => {
+                          setSellerQuery(e.target.value);
+                          setSellerDropdownOpen(true);
+                        }}
+                        onFocus={() => setSellerDropdownOpen(true)}
+                        placeholder="Search seller by name, business, email, or mobile..."
+                        className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
+                      />
+                      {sellerSearching && (
+                        <RefreshCw className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-sky-500 animate-spin" />
+                      )}
+                    </div>
+
+                    {sellerDropdownOpen && sellerQuery.trim().length >= 2 && (
+                      <div className="absolute z-30 mt-1.5 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg overflow-hidden">
+                        {sellerSearching ? (
+                          <div className="px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400">Searching sellers...</div>
+                        ) : sellerResults.length === 0 ? (
+                          <div className="px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400">No sellers found.</div>
+                        ) : (
+                          <div className="max-h-56 overflow-y-auto py-1">
+                            {sellerResults.map((s) => (
+                              <button
+                                key={s._id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedSeller(s);
+                                  setSellerId(s._id);
+                                  setSellerName(s.businessName || s.name || '');
+                                  setSellerQuery('');
+                                  setSellerResults([]);
+                                  setSellerDropdownOpen(false);
+                                }}
+                                className="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                              >
+                                <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
+                                  {s.businessName || s.name || 'Unnamed seller'}
+                                </p>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                  {[s.name && s.businessName ? s.name : null, s.email, s.mobile].filter(Boolean).join(' · ') || 'No contact info'}
+                                </p>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <p className="mt-1.5 text-[11px] text-slate-400">Type at least 2 characters to search and select a seller.</p>
+                  </>
+                )}
               </div>
             )}
           </div>

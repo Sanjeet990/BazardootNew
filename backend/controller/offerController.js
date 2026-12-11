@@ -8,6 +8,62 @@ function getEffectiveRole(req) {
   return roles.includes('super_admin') ? 'super_admin' : roles[0];
 }
 
+function isOfferApplicableToSeller(offer, seller) {
+  if (!offer) return false;
+  if (!offer.isActive) return false;
+  const sellerId = seller?._id ? String(seller._id) : '';
+  const sellerState = String(seller?.sellerStoreAddress?.state || '').trim().toLowerCase();
+  const sellerDistrict = String(seller?.sellerStoreAddress?.district || '').trim().toLowerCase();
+  const offerState = String(offer.state || '').trim().toLowerCase();
+  const offerDistrict = String(offer.district || '').trim().toLowerCase();
+  const offerSellerId = offer.sellerId ? String(offer.sellerId) : '';
+
+  if (offer.scope === 'global') return true;
+  if (offer.scope === 'seller') return Boolean(offerSellerId) && Boolean(sellerId) && offerSellerId === sellerId;
+  if (offer.scope === 'state') return Boolean(sellerState) && Boolean(offerState) && offerState === sellerState;
+  if (offer.scope === 'district') {
+    return (
+      Boolean(sellerState && sellerDistrict) &&
+      Boolean(offerState && offerDistrict) &&
+      offerState === sellerState &&
+      offerDistrict === sellerDistrict
+    );
+  }
+  return false;
+}
+
+async function detachIneligibleProductsForOffer(offer) {
+  if (!offer?._id) return;
+  const Product = require('../models/Product');
+
+  if (!offer.isActive) {
+    await Product.updateMany({ offerId: offer._id }, { $set: { offerId: null } });
+    return;
+  }
+
+  // Global active offers remain eligible for any seller.
+  if (offer.scope === 'global') return;
+
+  const products = await Product.find({ offerId: offer._id }).select('_id sellerId').lean();
+  if (!products.length) return;
+
+  const sellerIds = [...new Set(products.map((p) => String(p.sellerId)).filter(Boolean))];
+  const sellers = await User.find({ _id: { $in: sellerIds } }).select('sellerStoreAddress').lean();
+  const sellerMap = new Map(sellers.map((s) => [String(s._id), s]));
+
+  const toDetach = [];
+  for (const product of products) {
+    const seller = sellerMap.get(String(product.sellerId));
+    if (!isOfferApplicableToSeller(offer, seller)) {
+      toDetach.push(product._id);
+    }
+  }
+
+  if (toDetach.length > 0) {
+    await Product.updateMany({ _id: { $in: toDetach } }, { $set: { offerId: null } });
+  }
+}
+
 /**
  * GET /api/offers
  * Supports pagination (?page=1&limit=15) and server-side search (?search=...)
@@ -59,6 +115,49 @@ exports.getOffers = async (req, res) => {
       status: 'error',
       message: 'Failed to retrieve offers.',
     });
+  }
+};
+
+/**
+ * GET /api/offers/lookup/sellers?search=
+ * Lightweight seller search for offer form (returns minimal fields).
+ */
+exports.lookupOfferSellers = async (req, res) => {
+  try {
+    const search = String(req.query.search || '').trim();
+    const filter = { roles: 'seller' };
+
+    if (search) {
+      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      filter.$or = [
+        { name: regex },
+        { email: regex },
+        { mobile: regex },
+        { 'sellerStoreAddress.businessName': regex },
+      ];
+    }
+
+    const sellers = await User.find(filter)
+      .select('name email mobile sellerStoreAddress.businessName isActive')
+      .sort({ name: 1 })
+      .limit(20)
+      .lean();
+
+    return res.status(200).json({
+      status: 'success',
+      data: sellers.map((s) => ({
+        _id: s._id,
+        name: s.name || '',
+        email: s.email || '',
+        mobile: s.mobile || '',
+        businessName: s?.sellerStoreAddress?.businessName || '',
+        isActive: Boolean(s.isActive),
+      })),
+    });
+  } catch (error) {
+    console.error('lookupOfferSellers Error:', error);
+    return res.status(500).json({ status: 'error', message: 'Failed to search sellers.' });
   }
 };
 
@@ -117,7 +216,10 @@ exports.getSellerOffers = async (req, res) => {
 exports.getOfferById = async (req, res) => {
   try {
     const { id } = req.params;
-    const offer = await Offer.findById(id);
+    const offer = await Offer.findById(id).populate(
+      'sellerId',
+      'name email mobile sellerStoreAddress.businessName'
+    );
 
     if (!offer) {
       return res.status(404).json({
@@ -244,6 +346,7 @@ exports.updateOffer = async (req, res) => {
     }
 
     await offer.save();
+    await detachIneligibleProductsForOffer(offer);
 
     return res.status(200).json({
       status: 'success',
@@ -267,6 +370,9 @@ exports.deleteOffer = async (req, res) => {
     if (!deleted) {
       return res.status(404).json({ status: 'error', message: 'Offer not found.' });
     }
+
+    const Product = require('../models/Product');
+    await Product.updateMany({ offerId: deleted._id }, { $set: { offerId: null } });
 
     return res.status(200).json({
       status: 'success',

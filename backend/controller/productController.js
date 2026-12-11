@@ -6,9 +6,82 @@ const GstSlab = require('../models/GstSlab');
 const Offer = require('../models/Offer');
 const Unit = require('../models/Unit');
 const { getActiveFranchises, isQuickAvailableForUser } = require('../utils/shippingResolver');
+const { sendNotification } = require('../utils/notificationService');
 
 const APPROVER_ROLES = ['super_admin', 'admin', 'spm', 'dpm', 'customer_support_manager'];
 const PRODUCT_MANAGER_ROLES = [...APPROVER_ROLES, 'seller'];
+
+const PRICE_ONLY_FIELDS = new Set(['mrp', 'sellingPrice', 'costPrice', 'discountPercent']);
+
+function isPriceOnlyUpdate(body = {}) {
+  const keys = Object.keys(body || {}).filter((k) => body[k] !== undefined);
+  if (keys.length === 0) return false;
+  return keys.every((k) => PRICE_ONLY_FIELDS.has(k));
+}
+
+async function notifyProductApprovalStakeholders({ sellerId, sellerState, sellerDistrict, product, actorId, action }) {
+  try {
+    const state = String(sellerState || '').trim();
+    const district = String(sellerDistrict || '').trim();
+    if (!state) return;
+
+    const stateRegex = exactInsensitiveRegex(state);
+    const districtRegex = district ? exactInsensitiveRegex(district) : null;
+
+    const orConditions = [
+      { roles: 'spm', assignedStates: { $in: [stateRegex] } },
+    ];
+    if (districtRegex) {
+      orConditions.push({
+        roles: 'dpm',
+        assignedDistricts: {
+          $elemMatch: { state: stateRegex, district: districtRegex },
+        },
+      });
+    }
+
+    const recipients = await User.find({
+      isActive: true,
+      $or: orConditions,
+    })
+      .select('_id')
+      .lean();
+
+    const recipientIds = recipients.map((u) => u._id);
+    if (recipientIds.length === 0) return;
+
+    const seller = sellerId ? await User.findById(sellerId).select('name sellerStoreAddress.businessName').lean() : null;
+    const sellerLabel =
+      seller?.sellerStoreAddress?.businessName || seller?.name || 'A seller';
+    const productName = String(product?.name || 'A product').trim() || 'A product';
+    const loc = [district, state].filter(Boolean).join(', ');
+    const verb = action === 'updated' ? 'updated' : action === 'appealed' ? 'appealed/resubmitted' : 'submitted';
+    const appealReason = String(product?.appealReason || '').trim();
+    const appealSuffix = action === 'appealed' && appealReason ? ` Appeal reason: ${appealReason}` : '';
+
+    await sendNotification({
+      recipients: recipientIds,
+      actorId,
+      type: 'product_approval_request',
+      title: action === 'appealed' ? 'Product appeal submitted' : 'Product approval required',
+      message: `${sellerLabel} ${verb} "${productName}"${loc ? ` (${loc})` : ''}. Review and approve it.${appealSuffix}`,
+      entityType: 'product',
+      entityId: product?._id || null,
+      actionUrl: '#dashboard/pending_products',
+      metadata: {
+        productId: product?._id || null,
+        sellerId: sellerId || null,
+        sellerState: state,
+        sellerDistrict: district,
+        action,
+        appealReason: appealReason || null,
+      },
+      excludeActor: true,
+    });
+  } catch (err) {
+    console.error('notifyProductApprovalStakeholders Error:', err);
+  }
+}
 
 function getEffectiveRole(req) {
   const roles = Array.isArray(req.user?.roles) ? req.user.roles : [];
@@ -31,9 +104,49 @@ function isOfferValid(offer) {
   return Number(offer.discountValue) > 0;
 }
 
-function computeOfferPrice(sellingPrice, offer) {
+function isOfferApplicableToProduct(offer, product) {
+  if (!offer) return false;
+  const scope = String(offer.scope || 'global');
+  if (scope === 'global') return true;
+
+  const sellerRef = product?.sellerId;
+  const productSellerId = sellerRef && typeof sellerRef === 'object' ? (sellerRef._id || sellerRef.id) : sellerRef;
+  const offerSellerId = offer.sellerId ? String(offer.sellerId._id || offer.sellerId) : '';
+  const normalizedProductSellerId = productSellerId ? String(productSellerId) : '';
+
+  if (scope === 'seller') {
+    return Boolean(offerSellerId) && Boolean(normalizedProductSellerId) && offerSellerId === normalizedProductSellerId;
+  }
+
+  // State/district scopes need seller location. Enforce when available; otherwise keep legacy behavior.
+  const sellerState = String(
+    (sellerRef && typeof sellerRef === 'object' && sellerRef.sellerStoreAddress?.state) || product?.sellerState || ''
+  )
+    .trim()
+    .toLowerCase();
+  const sellerDistrict = String(
+    (sellerRef && typeof sellerRef === 'object' && sellerRef.sellerStoreAddress?.district) || product?.sellerDistrict || ''
+  )
+    .trim()
+    .toLowerCase();
+  const offerState = String(offer.state || '').trim().toLowerCase();
+  const offerDistrict = String(offer.district || '').trim().toLowerCase();
+
+  if (scope === 'state') {
+    if (!sellerState) return true; // legacy fallback when seller location is unavailable
+    return Boolean(offerState) && offerState === sellerState;
+  }
+  if (scope === 'district') {
+    if (!sellerState || !sellerDistrict) return true; // legacy fallback when seller location is unavailable
+    return Boolean(offerState) && Boolean(offerDistrict) && offerState === sellerState && offerDistrict === sellerDistrict;
+  }
+
+  return false;
+}
+
+function computeOfferPrice(sellingPrice, offer, product) {
   const price = Number(sellingPrice) || 0;
-  if (!isOfferValid(offer)) {
+  if (!isOfferValid(offer) || !isOfferApplicableToProduct(offer, product)) {
     return { offerApplied: false, offerPrice: price, offerDiscountAmount: 0 };
   }
   const value = Number(offer.discountValue) || 0;
@@ -47,7 +160,7 @@ function applyOfferToProduct(product) {
   const p = product && typeof product.toObject === 'function' ? product.toObject() : { ...(product || {}) };
   const offer = p.offerId && typeof p.offerId === 'object' && !Array.isArray(p.offerId) ? p.offerId : null;
   const basePrice = Number(p.sellingPrice) || 0;
-  const { offerApplied, offerPrice, offerDiscountAmount } = computeOfferPrice(basePrice, offer);
+  const { offerApplied, offerPrice, offerDiscountAmount } = computeOfferPrice(basePrice, offer, p);
   p.offerApplied = offerApplied;
   p.offerPrice = offerPrice;
   p.offerDiscountAmount = offerDiscountAmount;
@@ -58,7 +171,7 @@ function applyOfferToProduct(product) {
     p.variants = p.variants.map((v) => {
       const vv = { ...(v || {}) };
       const vBase = Number(vv.sellingPrice) || 0;
-      const vCalc = computeOfferPrice(vBase, offer);
+      const vCalc = computeOfferPrice(vBase, offer, p);
       vv.offerApplied = vCalc.offerApplied;
       vv.offerPrice = vCalc.offerPrice;
       vv.offerDiscountAmount = vCalc.offerDiscountAmount;
@@ -385,6 +498,37 @@ async function resolveAndValidateReferences(req, body, existingProduct = null) {
 
   // 5. Offer validation (per docs/offers-coupons.md)
   let offerId = existingProduct?.offerId || null;
+  const validateOfferForSeller = (offer) => {
+    if (!offer || !offer.isActive) return { ok: false, message: 'Selected offer is not active.' };
+    const now = new Date();
+    if (offer.startDate > now || offer.endDate < now) {
+      return { ok: false, message: 'Selected offer is outside its validity window.' };
+    }
+    const offerSellerId = offer.sellerId ? String(offer.sellerId) : '';
+    const offerState = String(offer.state || '').trim().toLowerCase();
+    const offerDistrict = String(offer.district || '').trim().toLowerCase();
+    const normalizedSellerState = String(sellerState || '').trim().toLowerCase();
+    const normalizedSellerDistrict = String(sellerDistrict || '').trim().toLowerCase();
+    const offerValidForSeller =
+      offer.scope === 'global' ||
+      (offer.scope === 'seller' && Boolean(offerSellerId) && offerSellerId === String(seller._id)) ||
+      (offer.scope === 'state' &&
+        Boolean(normalizedSellerState) &&
+        Boolean(offerState) &&
+        offerState === normalizedSellerState) ||
+      (offer.scope === 'district' &&
+        Boolean(normalizedSellerState) &&
+        Boolean(normalizedSellerDistrict) &&
+        Boolean(offerState) &&
+        Boolean(offerDistrict) &&
+        offerState === normalizedSellerState &&
+        offerDistrict === normalizedSellerDistrict);
+    if (!offerValidForSeller) {
+      return { ok: false, message: 'Selected offer is not applicable to this seller or jurisdiction.' };
+    }
+    return { ok: true };
+  };
+
   if (body.offerId !== undefined) {
     if (!body.offerId) {
       offerId = null;
@@ -395,33 +539,25 @@ async function resolveAndValidateReferences(req, body, existingProduct = null) {
         throw err;
       }
       const offer = await Offer.findById(body.offerId);
-      if (!offer || !offer.isActive) {
-        const err = new Error('Selected offer is not active.');
-        err.statusCode = 400;
-        throw err;
-      }
-      const now = new Date();
-      if (offer.startDate > now || offer.endDate < now) {
-        const err = new Error('Selected offer is outside its validity window.');
-        err.statusCode = 400;
-        throw err;
-      }
-      const offerValidForSeller =
-        offer.scope === 'global' ||
-        (offer.scope === 'seller' && String(offer.sellerId) === String(seller._id)) ||
-        (offer.scope === 'state' && sellerState && offer.state.toLowerCase() === sellerState.toLowerCase()) ||
-        (offer.scope === 'district' &&
-          sellerState &&
-          sellerDistrict &&
-          offer.state.toLowerCase() === sellerState.toLowerCase() &&
-          offer.district.toLowerCase() === sellerDistrict.toLowerCase());
-
-      if (!offerValidForSeller) {
-        const err = new Error('Selected offer is not applicable to this seller or jurisdiction.');
+      const validation = validateOfferForSeller(offer);
+      if (!validation.ok) {
+        const err = new Error(validation.message);
         err.statusCode = 400;
         throw err;
       }
       offerId = offer._id;
+    }
+  } else if (offerId) {
+    // Re-validate an existing attached offer (scope/eligibility may have changed).
+    // Auto-clear stale ineligible offers so they don't remain applied silently.
+    if (!mongoose.Types.ObjectId.isValid(String(offerId))) {
+      offerId = null;
+    } else {
+      const existingOffer = await Offer.findById(offerId);
+      const validation = validateOfferForSeller(existingOffer);
+      if (!validation.ok) {
+        offerId = null;
+      }
     }
   }
 
@@ -860,9 +996,11 @@ exports.getProducts = async (req, res) => {
     }
 
     if (approvalStatus === 'approved') {
-      conditions.push({ isApproved: true });
+      conditions.push({ approvalStatus: 'approved' });
     } else if (approvalStatus === 'pending') {
-      conditions.push({ isApproved: false });
+      conditions.push({ approvalStatus: 'pending' });
+    } else if (approvalStatus === 'rejected') {
+      conditions.push({ approvalStatus: 'rejected' });
     }
 
     if (categoryId && mongoose.Types.ObjectId.isValid(categoryId)) {
@@ -994,7 +1132,9 @@ exports.createProduct = async (req, res) => {
 
     const computedDiscount = mrp > 0 ? Math.round(((mrp - sellingPrice) / mrp) * 10000) / 100 : 0;
     const isApprover = APPROVER_ROLES.includes(role);
-    const initialApproved = isApprover ? Boolean(body.isApproved) : false;
+    // Management roles (admin/super_admin/technical support manager/SPM/DPM) are pre-approved.
+    // Only seller-created products require approval.
+    const initialApproved = role !== 'seller';
 
     const product = await Product.create({
       ...refs,
@@ -1049,18 +1189,39 @@ exports.createProduct = async (req, res) => {
       requiresPrescription: Boolean(body.requiresPrescription),
       isFeatured: isApprover ? Boolean(body.isFeatured) : false,
       isActive: body.isActive !== undefined ? Boolean(body.isActive) : true,
+      approvalStatus: initialApproved ? 'approved' : 'pending',
       isApproved: initialApproved,
       approvedBy: initialApproved ? req.user._id : null,
       approvedAt: initialApproved ? new Date() : null,
       approvalNote: isApprover ? String(body.approvalNote || '').trim() : '',
+      rejectionReason: '',
+      rejectedBy: null,
+      rejectedAt: null,
+      appealReason: '',
+      appealedAt: null,
+      appealedBy: null,
       metaTitle: String(body.metaTitle || '').trim(),
       metaDescription: String(body.metaDescription || '').trim(),
       metaKeywords: String(body.metaKeywords || '').trim(),
     });
 
+    // Seller-created products need approval: notify the seller's DPM and SPM.
+    if (!initialApproved) {
+      await notifyProductApprovalStakeholders({
+        sellerId: product.sellerId,
+        sellerState: product.sellerState,
+        sellerDistrict: product.sellerDistrict,
+        product,
+        actorId: req.user._id,
+        action: 'created',
+      });
+    }
+
     return res.status(201).json({
       status: 'success',
-      message: 'Product created successfully.',
+      message: initialApproved
+        ? 'Product created successfully.'
+        : 'Product created successfully and sent for approval.',
       data: product,
     });
   } catch (error) {
@@ -1207,21 +1368,74 @@ exports.updateProduct = async (req, res) => {
     if (body.requiresPrescription !== undefined) product.requiresPrescription = Boolean(body.requiresPrescription);
     if (body.isActive !== undefined) product.isActive = Boolean(body.isActive);
 
+    // Seller edits: any change other than price fields requires re-approval.
+    // If the product was rejected, any non-price edit resubmits it to pending approval.
+    const sellerNonPriceEdit = role === 'seller' && !isPriceOnlyUpdate(body);
+    if (sellerNonPriceEdit) {
+      product.approvalStatus = 'pending';
+      product.isApproved = false;
+      product.approvedBy = null;
+      product.approvedAt = null;
+      product.approvalNote = '';
+      product.rejectionReason = '';
+      product.rejectedBy = null;
+      product.rejectedAt = null;
+      // Keep appealReason/appealedAt? Clearing is safer to avoid confusion on a fresh resubmission.
+      product.appealReason = '';
+      product.appealedAt = null;
+      product.appealedBy = null;
+    }
+
     if (APPROVER_ROLES.includes(role)) {
       if (body.isFeatured !== undefined) product.isFeatured = Boolean(body.isFeatured);
       if (body.isApproved !== undefined && Boolean(body.isApproved) !== product.isApproved) {
-        product.isApproved = Boolean(body.isApproved);
-        product.approvedBy = product.isApproved ? req.user._id : null;
-        product.approvedAt = product.isApproved ? new Date() : null;
+        const nextApproved = Boolean(body.isApproved);
+        const reason = String(body.rejectionReason || body.approvalNote || '').trim();
+        if (!nextApproved && !reason) {
+          return res.status(400).json({ status: 'error', message: 'A rejection reason is required when rejecting/unapproving a product.' });
+        }
+        if (nextApproved) {
+          product.approvalStatus = 'approved';
+          product.isApproved = true;
+          product.approvedBy = req.user._id;
+          product.approvedAt = new Date();
+          product.rejectionReason = '';
+          product.rejectedBy = null;
+          product.rejectedAt = null;
+        } else {
+          product.approvalStatus = 'rejected';
+          product.isApproved = false;
+          product.approvedBy = null;
+          product.approvedAt = null;
+          product.rejectionReason = reason;
+          product.rejectedBy = req.user._id;
+          product.rejectedAt = new Date();
+        }
       }
       if (body.approvalNote !== undefined) product.approvalNote = String(body.approvalNote || '').trim();
+      if (body.rejectionReason !== undefined && !product.isApproved) {
+        product.rejectionReason = String(body.rejectionReason || '').trim();
+      }
     }
 
     await product.save();
 
+    if (sellerNonPriceEdit) {
+      await notifyProductApprovalStakeholders({
+        sellerId: product.sellerId,
+        sellerState: product.sellerState,
+        sellerDistrict: product.sellerDistrict,
+        product,
+        actorId: req.user._id,
+        action: 'updated',
+      });
+    }
+
     return res.status(200).json({
       status: 'success',
-      message: 'Product updated successfully.',
+      message: sellerNonPriceEdit
+        ? 'Product updated and sent for approval.'
+        : 'Product updated successfully.',
       data: product,
     });
   } catch (error) {
@@ -1266,18 +1480,58 @@ exports.toggleProductApproval = async (req, res) => {
     }
 
     const nextApproved = req.body?.isApproved !== undefined ? Boolean(req.body.isApproved) : !product.isApproved;
-    product.isApproved = nextApproved;
-    product.approvedBy = nextApproved ? req.user._id : null;
-    product.approvedAt = nextApproved ? new Date() : null;
-    if (req.body?.approvalNote !== undefined) {
-      product.approvalNote = String(req.body.approvalNote || '').trim();
+    const approvalNote = String(req.body?.approvalNote || '').trim();
+    if (!nextApproved && !approvalNote) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'A rejection reason is required when rejecting a product.',
+      });
+    }
+
+    if (nextApproved) {
+      product.approvalStatus = 'approved';
+      product.isApproved = true;
+      product.approvedBy = req.user._id;
+      product.approvedAt = new Date();
+      product.approvalNote = approvalNote;
+      product.rejectionReason = '';
+      product.rejectedBy = null;
+      product.rejectedAt = null;
+    } else {
+      // Rejection (NOT pending). Rejected products stay in products list as rejected.
+      product.approvalStatus = 'rejected';
+      product.isApproved = false;
+      product.approvedBy = null;
+      product.approvedAt = null;
+      product.approvalNote = approvalNote;
+      product.rejectionReason = approvalNote;
+      product.rejectedBy = req.user._id;
+      product.rejectedAt = new Date();
     }
 
     await product.save();
 
+    // Notify the seller (other party) for both approval and rejection.
+    if (product.sellerId) {
+      await sendNotification({
+        recipients: [product.sellerId],
+        actorId: req.user._id,
+        type: nextApproved ? 'product_approved' : 'product_rejected',
+        title: nextApproved ? 'Product approved' : 'Product rejected',
+        message: nextApproved
+          ? `Your product "${product.name}" was approved and is now eligible for listing.`
+          : `Your product "${product.name}" was rejected. Reason: ${approvalNote}`,
+        entityType: 'product',
+        entityId: product._id,
+        actionUrl: '#dashboard/products',
+        metadata: { productId: product._id, reason: approvalNote, approvalStatus: product.approvalStatus },
+        excludeActor: true,
+      });
+    }
+
     return res.status(200).json({
       status: 'success',
-      message: nextApproved ? 'Product approved successfully.' : 'Product unapproved successfully.',
+      message: nextApproved ? 'Product approved successfully.' : 'Product rejected and seller notified.',
       data: product,
     });
   } catch (error) {
@@ -1286,6 +1540,87 @@ exports.toggleProductApproval = async (req, res) => {
       status: 'error',
       message: 'Failed to update product approval status.',
     });
+  }
+};
+
+/**
+ * POST /api/products/:id/appeal
+ * Seller appeals a rejected product with a justification. Resubmits it for approval.
+ */
+exports.appealProductApproval = async (req, res) => {
+  try {
+    const role = getEffectiveRole(req);
+    if (role !== 'seller') {
+      return res.status(403).json({ status: 'error', message: 'Only the seller can request an appeal for their product.' });
+    }
+
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ status: 'error', message: 'Invalid product ID.' });
+    }
+
+    const product = await Product.findById(id);
+    if (!product) {
+      return res.status(404).json({ status: 'error', message: 'Product not found.' });
+    }
+
+    if (String(product.sellerId) !== String(req.user._id)) {
+      return res.status(403).json({ status: 'error', message: 'You can only appeal your own product.' });
+    }
+
+    if (product.approvalStatus !== 'rejected') {
+      return res.status(400).json({ status: 'error', message: 'Only rejected products can be appealed/resubmitted.' });
+    }
+
+    const appealReason = String(req.body?.appealReason || req.body?.reason || '').trim();
+    if (!appealReason) {
+      return res.status(400).json({ status: 'error', message: 'An appeal justification/reason is required.' });
+    }
+
+    product.approvalStatus = 'pending';
+    product.isApproved = false;
+    product.approvalNote = '';
+    product.approvedBy = null;
+    product.approvedAt = null;
+    product.appealReason = appealReason;
+    product.appealedAt = new Date();
+    product.appealedBy = req.user._id;
+    // Keep rejectionReason/rejectedAt/rejectedBy for history visibility.
+
+    await product.save();
+
+    // Notify DPM/SPM (reviewers) - other party.
+    await notifyProductApprovalStakeholders({
+      sellerId: product.sellerId,
+      sellerState: product.sellerState,
+      sellerDistrict: product.sellerDistrict,
+      product,
+      actorId: req.user._id,
+      action: 'appealed',
+    });
+
+    // Notify seller confirmation (both parties notified).
+    await sendNotification({
+      recipients: [req.user._id],
+      actorId: req.user._id,
+      type: 'product_appeal_submitted',
+      title: 'Appeal submitted',
+      message: `Your appeal for "${product.name}" was submitted for review. Reason: ${appealReason}`,
+      entityType: 'product',
+      entityId: product._id,
+      actionUrl: '#dashboard/products',
+      metadata: { productId: product._id, appealReason },
+      excludeActor: false,
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'Appeal submitted. Product sent for approval again.',
+      data: product,
+    });
+  } catch (error) {
+    console.error('appealProductApproval Error:', error);
+    return res.status(500).json({ status: 'error', message: 'Failed to submit appeal.' });
   }
 };
 

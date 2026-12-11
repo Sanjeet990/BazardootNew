@@ -288,8 +288,8 @@ export default function MediaUploadPage({ onBack, onUploaded }) {
         </div>
       )}
 
-      {/* Sticky action bar */}
-      <div className="sticky bottom-0 -mx-0.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 pt-3 pb-1 mt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+      {/* Action bar */}
+      <div className="border-t border-slate-200 dark:border-slate-800 pt-4 mt-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center space-x-2">
           <ImageIcon className="w-4 h-4" />
           <span>

@@ -4,6 +4,7 @@ const Product = require('../models/Product');
 const AIConfig = require('../models/AIConfig');
 const { createJsonCompletion, providerOf } = require('../utils/textAiService');
 const { buildMessages } = require('../utils/aiAssistTasks');
+const { sendNotification } = require('../utils/notificationService');
 
 const REVIEW_MODERATOR_ROLES = ['super_admin', 'admin', 'customer_support_manager'];
 const REPLY_ALLOWED_ROLES = ['super_admin', 'admin', 'customer_support_manager', 'seller'];
@@ -386,14 +387,34 @@ exports.toggleReplyApproval = async (req, res) => {
     }
 
     const nextApproved = req.body?.isApproved !== undefined ? Boolean(req.body.isApproved) : !reply.isApproved;
+    const reason = String(req.body?.reason || req.body?.approvalNote || '').trim();
+    if (!nextApproved && !reason) {
+      return res.status(400).json({ status: 'error', message: 'A rejection reason is required when unapproving a reply.' });
+    }
+
     reply.isApproved = nextApproved;
     reply.approvedBy = nextApproved ? req.user._id : null;
     reply.approvedAt = nextApproved ? new Date() : null;
     await review.save();
 
+    if (!nextApproved && reply.userId) {
+      await sendNotification({
+        recipients: [reply.userId],
+        actorId: req.user._id,
+        type: 'reply_rejected',
+        title: 'Reply rejected',
+        message: `Your reply was rejected. Reason: ${reason}`,
+        entityType: 'product_review_reply',
+        entityId: review._id,
+        actionUrl: '#dashboard',
+        metadata: { reviewId: review._id, replyId: reply._id, reason },
+        excludeActor: true,
+      });
+    }
+
     return res.status(200).json({
       status: 'success',
-      message: nextApproved ? 'Reply approved.' : 'Reply unapproved.',
+      message: nextApproved ? 'Reply approved.' : 'Reply unapproved and author notified.',
       data: review,
     });
   } catch (error) {
@@ -534,14 +555,34 @@ exports.toggleReviewApproval = async (req, res) => {
     }
 
     const nextApproved = req.body?.isApproved !== undefined ? Boolean(req.body.isApproved) : !review.isApproved;
+    const reason = String(req.body?.reason || req.body?.approvalNote || '').trim();
+    if (!nextApproved && !reason) {
+      return res.status(400).json({ status: 'error', message: 'A rejection reason is required when unapproving a comment/review.' });
+    }
+
     review.isApproved = nextApproved;
     review.approvedBy = nextApproved ? req.user._id : null;
     review.approvedAt = nextApproved ? new Date() : null;
     await review.save();
 
+    if (!nextApproved && review.userId) {
+      await sendNotification({
+        recipients: [review.userId],
+        actorId: req.user._id,
+        type: 'review_rejected',
+        title: 'Comment rejected',
+        message: `Your comment/review was rejected. Reason: ${reason}`,
+        entityType: 'product_review',
+        entityId: review._id,
+        actionUrl: '#dashboard',
+        metadata: { reviewId: review._id, reason },
+        excludeActor: true,
+      });
+    }
+
     return res.status(200).json({
       status: 'success',
-      message: nextApproved ? 'Comment approved.' : 'Comment unapproved.',
+      message: nextApproved ? 'Comment approved.' : 'Comment unapproved and author notified.',
       data: review,
     });
   } catch (error) {

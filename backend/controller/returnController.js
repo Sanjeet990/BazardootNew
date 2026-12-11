@@ -448,11 +448,15 @@ exports.updateReturnStatus = async (req, res) => {
       return res.status(400).json({ status: 'error', message: 'Invalid return status.' });
     }
 
-    const note = String(req.body?.note || '').trim() || `Return marked as ${nextStatus}`;
+    const note = String(req.body?.note || '').trim();
+    if (nextStatus === 'rejected' && !note) {
+      return res.status(400).json({ status: 'error', message: 'A rejection reason is required when rejecting a return request.' });
+    }
+    const statusNote = note || `Return marked as ${nextStatus}`;
     ret.status = nextStatus;
     ret.statusHistory.push({
       status: nextStatus,
-      note,
+      note: statusNote,
       updatedBy: req.user._id,
       updatedByRole: role,
       updatedAt: new Date(),
@@ -487,7 +491,7 @@ exports.updateReturnStatus = async (req, res) => {
       actorId: req.user._id,
       type: 'return_status_updated',
       title: `Return ${ret.returnNumber} ${nextStatus.replace('_', ' ').toUpperCase()}`,
-      message: `Your return request ${ret.returnNumber} for Order ${ret.orderNumber} is now ${nextStatus.replace('_', ' ')}. ${note}`,
+      message: `Your return request ${ret.returnNumber} for Order ${ret.orderNumber} is now ${nextStatus.replace('_', ' ')}. ${statusNote}`,
       entityType: 'OrderReturn',
       entityId: ret._id,
       actionUrl: '#orders',

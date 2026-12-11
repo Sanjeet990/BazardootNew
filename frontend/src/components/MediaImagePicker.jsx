@@ -52,6 +52,10 @@ export default function MediaImagePicker({ value, onChange }) {
       const created = res.data?.data || [];
       const asset = created[0];
       if (asset?._id) {
+        setItems((prev) => {
+          const next = Array.isArray(prev) ? prev.filter((it) => it?._id !== asset._id) : [];
+          return [asset, ...next];
+        });
         onChange(asset._id);
         toast.success('Image uploaded to gallery successfully.');
       } else {
