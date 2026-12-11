@@ -159,10 +159,65 @@ async function canAccessOrder(req, order) {
   return false;
 }
 
+function normalizeStateName(value) {
+  return String(value || '').trim().toLowerCase();
+}
+
+function resolveOrderTaxType(sellerState, deliveryState) {
+  const seller = normalizeStateName(sellerState);
+  const delivery = normalizeStateName(deliveryState);
+  // Intra-state when both states are known and same: CGST + SGST.
+  // Otherwise treat as inter-state: IGST (also the safe fallback when state is missing).
+  if (seller && delivery && seller === delivery) return 'intra_state';
+  return 'inter_state';
+}
+
+function round2(value) {
+  return Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
+}
+
+function splitGstAmount(gstAmount, gstRate, taxType) {
+  const total = round2(gstAmount);
+  const rate = Math.max(0, Number(gstRate || 0));
+  if (total <= 0 || rate <= 0) {
+    return {
+      cgstRate: 0,
+      cgstAmount: 0,
+      sgstRate: 0,
+      sgstAmount: 0,
+      igstRate: 0,
+      igstAmount: 0,
+    };
+  }
+
+  if (taxType === 'intra_state') {
+    const halfRate = round2(rate / 2);
+    const cgstAmount = round2(total / 2);
+    const sgstAmount = round2(total - cgstAmount);
+    return {
+      cgstRate: halfRate,
+      cgstAmount,
+      sgstRate: halfRate,
+      sgstAmount,
+      igstRate: 0,
+      igstAmount: 0,
+    };
+  }
+
+  return {
+    cgstRate: 0,
+    cgstAmount: 0,
+    sgstRate: 0,
+    sgstAmount: 0,
+    igstRate: rate,
+    igstAmount: total,
+  };
+}
+
 /**
  * Validates and calculates item pricing, offers, GST, and platform commission for a seller group.
  */
-async function buildCheckoutItems({ sellerId, isQuickOrder, requestedItems }) {
+async function buildCheckoutItems({ sellerId, isQuickOrder, requestedItems, taxType = 'inter_state' }) {
   if (!Array.isArray(requestedItems) || requestedItems.length === 0) {
     const err = new Error('Cart items are required.');
     err.statusCode = 400;
@@ -187,6 +242,9 @@ async function buildCheckoutItems({ sellerId, isQuickOrder, requestedItems }) {
   let itemsSubtotal = 0;
   let offerDiscountTotal = 0;
   let gstTotal = 0;
+  let cgstTotal = 0;
+  let sgstTotal = 0;
+  let igstTotal = 0;
 
   for (const reqItem of requestedItems) {
     const product = productMap.get(String(reqItem.productId));
@@ -244,21 +302,26 @@ async function buildCheckoutItems({ sellerId, isQuickOrder, requestedItems }) {
       }
     }
 
-    const unitPriceAfterOffer = Math.max(0, Math.round((sellingPrice - offerDiscount) * 100) / 100);
+    const unitPriceAfterOffer = Math.max(0, round2(sellingPrice - offerDiscount));
     const gstRate = Number(product.gstRate || 0);
     const unitGst = product.isGstInclusive
-      ? Math.round((unitPriceAfterOffer - unitPriceAfterOffer / (1 + gstRate / 100)) * 100) / 100
-      : Math.round(((unitPriceAfterOffer * gstRate) / 100) * 100) / 100;
+      ? round2(unitPriceAfterOffer - unitPriceAfterOffer / (1 + gstRate / 100))
+      : round2((unitPriceAfterOffer * gstRate) / 100);
     const unitFinal = product.isGstInclusive
       ? unitPriceAfterOffer
-      : Math.round((unitPriceAfterOffer + unitGst) * 100) / 100;
+      : round2(unitPriceAfterOffer + unitGst);
 
-    const lineTotal = Math.round(unitFinal * qty * 100) / 100;
+    const lineTotal = round2(unitFinal * qty);
+    const lineGstAmount = round2(unitGst * qty);
+    const taxSplit = splitGstAmount(lineGstAmount, gstRate, taxType);
     const commissionPerUnit = Number(product.categoryId?.platformCommission || 0);
 
     itemsSubtotal += lineTotal;
-    offerDiscountTotal += Math.round(offerDiscount * qty * 100) / 100;
-    gstTotal += Math.round(unitGst * qty * 100) / 100;
+    offerDiscountTotal += round2(offerDiscount * qty);
+    gstTotal += lineGstAmount;
+    cgstTotal += taxSplit.cgstAmount;
+    sgstTotal += taxSplit.sgstAmount;
+    igstTotal += taxSplit.igstAmount;
 
     resolvedItems.push({
       productId: product._id,
@@ -277,11 +340,17 @@ async function buildCheckoutItems({ sellerId, isQuickOrder, requestedItems }) {
       offerDiscount,
       unitPriceAfterOffer,
       gstRate,
-      gstAmount: Math.round(unitGst * qty * 100) / 100,
+      gstAmount: lineGstAmount,
+      cgstRate: taxSplit.cgstRate,
+      cgstAmount: taxSplit.cgstAmount,
+      sgstRate: taxSplit.sgstRate,
+      sgstAmount: taxSplit.sgstAmount,
+      igstRate: taxSplit.igstRate,
+      igstAmount: taxSplit.igstAmount,
       isGstInclusive: Boolean(product.isGstInclusive),
       lineTotal,
       platformCommissionPerUnit: commissionPerUnit,
-      platformCommissionTotal: Math.round(commissionPerUnit * qty * 100) / 100,
+      platformCommissionTotal: round2(commissionPerUnit * qty),
       isReturnable: product.isReturnable !== false,
       returnWindowDays: Math.max(0, Number(product.returnWindowDays ?? 7)),
       isReplaceable: product.isReplaceable !== false,
@@ -297,9 +366,13 @@ async function buildCheckoutItems({ sellerId, isQuickOrder, requestedItems }) {
 
   return {
     resolvedItems,
-    itemsSubtotal: Math.round(itemsSubtotal * 100) / 100,
-    offerDiscountTotal: Math.round(offerDiscountTotal * 100) / 100,
-    gstTotal: Math.round(gstTotal * 100) / 100,
+    itemsSubtotal: round2(itemsSubtotal),
+    offerDiscountTotal: round2(offerDiscountTotal),
+    gstTotal: round2(gstTotal),
+    cgstTotal: round2(cgstTotal),
+    sgstTotal: round2(sgstTotal),
+    igstTotal: round2(igstTotal),
+    taxType,
   };
 }
 
@@ -436,10 +509,12 @@ exports.checkoutPreview = async (req, res) => {
       return res.status(404).json({ status: 'error', message: 'Seller not found.' });
     }
 
-    const { resolvedItems, itemsSubtotal, offerDiscountTotal, gstTotal } = await buildCheckoutItems({
+    const taxType = resolveOrderTaxType(seller.sellerStoreAddress?.state, deliveryAddress?.state);
+    const { resolvedItems, itemsSubtotal, offerDiscountTotal, gstTotal, cgstTotal, sgstTotal, igstTotal } = await buildCheckoutItems({
       sellerId,
       isQuickOrder: Boolean(isQuickOrder),
       requestedItems: items,
+      taxType,
     });
 
     const shipping = await resolveShippingForCheckout({
@@ -482,6 +557,10 @@ exports.checkoutPreview = async (req, res) => {
           itemsSubtotal,
           offerDiscountTotal,
           gstTotal,
+          cgstTotal,
+          sgstTotal,
+          igstTotal,
+          taxType,
           couponDiscount: couponResult.couponDiscount,
           totalShippingCharge: selectedMode?.totalShippingCharge || 0,
           sellerShippingContribution: selectedMode?.sellerShippingContribution || 0,
@@ -542,10 +621,12 @@ exports.createOrder = async (req, res) => {
       return res.status(400).json({ status: 'error', message: 'Selected payment method is not available.' });
     }
 
-    const { resolvedItems, itemsSubtotal, offerDiscountTotal, gstTotal } = await buildCheckoutItems({
+    const taxType = resolveOrderTaxType(seller.sellerStoreAddress?.state, deliveryAddress?.state);
+    const { resolvedItems, itemsSubtotal, offerDiscountTotal, gstTotal, cgstTotal, sgstTotal, igstTotal } = await buildCheckoutItems({
       sellerId,
       isQuickOrder: Boolean(isQuickOrder),
       requestedItems: items,
+      taxType,
     });
 
     const shipping = await resolveShippingForCheckout({
@@ -645,6 +726,10 @@ exports.createOrder = async (req, res) => {
       itemsSubtotal,
       offerDiscountTotal,
       gstTotal,
+      cgstTotal,
+      sgstTotal,
+      igstTotal,
+      taxType,
       grandTotal,
       paymentMethod: gwId,
       paymentStatus: isWallet ? 'paid' : 'pending',

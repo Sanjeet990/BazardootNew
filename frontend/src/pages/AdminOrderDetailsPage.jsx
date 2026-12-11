@@ -204,7 +204,13 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
                       {it.offerName ? ` (Offer: ${it.offerName}, -₹${it.offerDiscount}/unit)` : ''}
                     </p>
                     <p className="text-[11px] text-slate-400">
-                      GST ({it.gstRate}% {it.isGstInclusive ? 'Incl.' : 'Excl.'}): ₹{it.gstAmount} • Commission: ₹{it.platformCommissionTotal}
+                      GST ({it.gstRate}% {it.isGstInclusive ? 'Incl.' : 'Excl.'}): ₹{it.gstAmount}
+                      {order.taxType === 'intra_state'
+                        ? ` (CGST ₹${Number(it.cgstAmount || 0).toFixed(2)} + SGST ₹${Number(it.sgstAmount || 0).toFixed(2)})`
+                        : order.taxType === 'inter_state'
+                        ? ` (IGST ₹${Number(it.igstAmount ?? it.gstAmount ?? 0).toFixed(2)})`
+                        : ''}
+                      {' • '}Commission: ₹{it.platformCommissionTotal}
                     </p>
                   </div>
                   <span className="font-extrabold text-slate-900 dark:text-white shrink-0">
@@ -230,6 +236,28 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
                 <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
                   <span>Coupon ({order.couponCode})</span>
                   <span className="font-bold">-₹{order.couponDiscount}</span>
+                </div>
+              )}
+              {order.taxType === 'intra_state' ? (
+                <>
+                  <div className="flex justify-between text-slate-500 dark:text-slate-400 text-[11px]">
+                    <span>CGST (same state)</span>
+                    <span>₹{Number(order.cgstTotal || 0).toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-500 dark:text-slate-400 text-[11px]">
+                    <span>SGST (same state)</span>
+                    <span>₹{Number(order.sgstTotal || 0).toFixed(2)}</span>
+                  </div>
+                </>
+              ) : order.taxType === 'inter_state' ? (
+                <div className="flex justify-between text-slate-500 dark:text-slate-400 text-[11px]">
+                  <span>IGST (inter-state)</span>
+                  <span>₹{Number(order.igstTotal ?? order.gstTotal ?? 0).toFixed(2)}</span>
+                </div>
+              ) : (
+                <div className="flex justify-between text-slate-500 dark:text-slate-400 text-[11px]">
+                  <span>GST Included/Applied</span>
+                  <span>₹{Number(order.gstTotal || 0).toFixed(2)}</span>
                 </div>
               )}
               <div className="flex justify-between text-slate-600 dark:text-slate-300">

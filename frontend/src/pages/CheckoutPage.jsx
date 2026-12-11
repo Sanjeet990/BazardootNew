@@ -664,10 +664,28 @@ export default function CheckoutPage({ groupKey, onBackToCart, onOrderSuccess })
                 {summary.customerShippingPayable === 0 ? 'FREE' : `₹${summary.customerShippingPayable ?? 0}`}
               </span>
             </div>
-            <div className="flex justify-between text-[11px] text-slate-400">
-              <span>GST Included/Applied:</span>
-              <span>₹{summary.gstTotal ?? 0}</span>
-            </div>
+            {summary.taxType === 'intra_state' ? (
+              <>
+                <div className="flex justify-between text-[11px] text-slate-400">
+                  <span>CGST (same state):</span>
+                  <span>₹{Number(summary.cgstTotal || 0).toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between text-[11px] text-slate-400">
+                  <span>SGST (same state):</span>
+                  <span>₹{Number(summary.sgstTotal || 0).toFixed(2)}</span>
+                </div>
+              </>
+            ) : summary.taxType === 'inter_state' ? (
+              <div className="flex justify-between text-[11px] text-slate-400">
+                <span>IGST (inter-state):</span>
+                <span>₹{Number(summary.igstTotal ?? summary.gstTotal ?? 0).toFixed(2)}</span>
+              </div>
+            ) : (
+              <div className="flex justify-between text-[11px] text-slate-400">
+                <span>GST Included/Applied:</span>
+                <span>₹{Number(summary.gstTotal ?? 0).toFixed(2)}</span>
+              </div>
+            )}
           </div>
 
           <div className="border-t border-slate-200 dark:border-slate-800 pt-3 flex items-baseline justify-between">

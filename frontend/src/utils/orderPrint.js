@@ -52,7 +52,14 @@ export async function printOrderInvoice(order) {
         <td class="num">${it.quantity}</td>
         <td class="num">₹${Number(it.sellingPrice || 0).toFixed(2)}</td>
         <td class="num">${it.offerDiscount > 0 ? `-₹${Number(it.offerDiscount).toFixed(2)}` : '—'}</td>
-        <td class="num">${it.gstRate || 0}% (₹${Number(it.gstAmount || 0).toFixed(2)})</td>
+        <td class="num">
+          ${it.gstRate || 0}% (₹${Number(it.gstAmount || 0).toFixed(2)})
+          ${order.taxType === 'intra_state'
+            ? `<div class="muted">CGST ${Number(it.cgstRate || 0)}%: ₹${Number(it.cgstAmount || 0).toFixed(2)}<br/>SGST ${Number(it.sgstRate || 0)}%: ₹${Number(it.sgstAmount || 0).toFixed(2)}</div>`
+            : order.taxType === 'inter_state'
+            ? `<div class="muted">IGST ${Number(it.igstRate ?? it.gstRate ?? 0)}%: ₹${Number(it.igstAmount ?? it.gstAmount ?? 0).toFixed(2)}</div>`
+            : ''}
+        </td>
         <td class="num"><strong>₹${Number(it.lineTotal || 0).toFixed(2)}</strong></td>
       </tr>
     `
@@ -92,6 +99,8 @@ export async function printOrderInvoice(order) {
       <div><strong>Order / Invoice #:</strong> ${escapeHtml(order.orderNumber)}</div>
       <div><strong>Date:</strong> ${escapeHtml(new Date(order.createdAt).toLocaleString())}</div>
       <div><strong>Payment:</strong> ${escapeHtml(String(order.paymentMethod || '').toUpperCase())} (${escapeHtml(String(order.paymentStatus || '').toUpperCase())})</div>
+      <div><strong>Tax Type:</strong> ${order.taxType === 'intra_state' ? 'Intra-State (CGST + SGST)' : 'Inter-State (IGST)'}</div>
+      ${delAddr.state ? `<div><strong>Place of Supply:</strong> ${escapeHtml(delAddr.state)}</div>` : ''}
     </div>
     <div class="qr-wrap">
       <img src="${qrDataUrl}" alt="Order QR" />
@@ -138,7 +147,13 @@ export async function printOrderInvoice(order) {
     ${order.offerDiscountTotal > 0 ? `<div class="row"><span>Offer Savings</span><span>-₹${Number(order.offerDiscountTotal).toFixed(2)}</span></div>` : ''}
     ${order.couponCode ? `<div class="row"><span>Coupon (${escapeHtml(order.couponCode)})</span><span>-₹${Number(order.couponDiscount || 0).toFixed(2)}</span></div>` : ''}
     <div class="row"><span>Shipping (${escapeHtml(order.shippingModeName || 'Standard')})</span><span>${order.customerShippingPayable === 0 ? 'FREE' : `₹${Number(order.customerShippingPayable || 0).toFixed(2)}`}</span></div>
-    <div class="row muted"><span>GST Included/Applied</span><span>₹${Number(order.gstTotal || 0).toFixed(2)}</span></div>
+    ${order.taxType === 'intra_state'
+      ? `<div class="row muted"><span>CGST</span><span>₹${Number(order.cgstTotal || 0).toFixed(2)}</span></div>
+    <div class="row muted"><span>SGST</span><span>₹${Number(order.sgstTotal || 0).toFixed(2)}</span></div>`
+      : order.taxType === 'inter_state'
+      ? `<div class="row muted"><span>IGST</span><span>₹${Number(order.igstTotal ?? order.gstTotal ?? 0).toFixed(2)}</span></div>`
+      : `<div class="row muted"><span>GST Included/Applied</span><span>₹${Number(order.gstTotal || 0).toFixed(2)}</span></div>`}
+    <div class="row muted"><span>Total Tax (GST)</span><span>₹${Number(order.gstTotal || 0).toFixed(2)}</span></div>
     <div class="row grand"><span>Grand Total</span><span>₹${Number(order.grandTotal || 0).toFixed(2)}</span></div>
   </div>
 </body>
