@@ -318,50 +318,78 @@ async function resolveCoupon({ couponCode, userId, sellerId, itemsSubtotal, reso
   }
 
   const now = new Date();
-  if (new Date(coupon.validFrom) > now || new Date(coupon.validTo) < now) {
-    return { couponId: null, couponCode: cleanCode, couponDiscount: 0, couponError: 'This coupon has expired.' };
+  const validFrom = new Date(coupon.validFrom);
+  const validTo = new Date(coupon.validTo);
+  if (Number.isNaN(validFrom.getTime()) || Number.isNaN(validTo.getTime()) || validFrom > now || validTo < now) {
+    return { couponId: null, couponCode: cleanCode, couponDiscount: 0, couponError: 'This coupon is not valid at this time.' };
   }
 
-  if (coupon.sellerId && String(coupon.sellerId) !== String(sellerId)) {
-    return { couponId: null, couponCode: cleanCode, couponDiscount: 0, couponError: 'This coupon is not valid for this seller.' };
+  // Seller scope: seller-specific coupons apply only to that seller's order.
+  if (coupon.sellerId) {
+    if (!sellerId || String(coupon.sellerId) !== String(sellerId)) {
+      return { couponId: null, couponCode: cleanCode, couponDiscount: 0, couponError: 'This coupon is only valid for the specified seller.' };
+    }
   }
 
-  if (coupon.userScope === 'specific' && String(coupon.specificUserId) !== String(userId)) {
-    return { couponId: null, couponCode: cleanCode, couponDiscount: 0, couponError: 'This coupon is not valid for your account.' };
+  // User scope: specific-user coupons apply only to the assigned user.
+  if (coupon.userScope === 'specific') {
+    if (!coupon.specificUserId || !userId || String(coupon.specificUserId) !== String(userId)) {
+      return { couponId: null, couponCode: cleanCode, couponDiscount: 0, couponError: 'This coupon is not valid for your account.' };
+    }
   }
 
-  if (coupon.minOrderAmount > 0 && itemsSubtotal < coupon.minOrderAmount) {
+  const minOrderAmount = Math.max(0, Number(coupon.minOrderAmount || 0));
+  const maxOrderAmount = Math.max(0, Number(coupon.maxOrderAmount || 0));
+  if (minOrderAmount > 0 && itemsSubtotal < minOrderAmount) {
     return {
       couponId: null,
       couponCode: cleanCode,
       couponDiscount: 0,
-      couponError: `Minimum order amount of ₹${coupon.minOrderAmount} required for this coupon.`,
+      couponError: `Minimum order amount of Rs. ${minOrderAmount} is required for this coupon.`,
     };
   }
 
-  if (coupon.maxOrderAmount > 0 && itemsSubtotal > coupon.maxOrderAmount) {
+  if (maxOrderAmount > 0 && itemsSubtotal > maxOrderAmount) {
     return {
       couponId: null,
       couponCode: cleanCode,
       couponDiscount: 0,
-      couponError: `This coupon applies to orders up to ₹${coupon.maxOrderAmount}.`,
+      couponError: `This coupon applies only to orders up to Rs. ${maxOrderAmount}.`,
     };
   }
 
+  // Product/category scope: when specific targets are configured, discount applies only to matching items.
+  // If no specific products/categories are configured, treat as applicable to all products/categories.
   let eligibleTotal = itemsSubtotal;
-  if (coupon.productScope === 'specific') {
-    const pIds = new Set((coupon.productIds || []).map((id) => String(id)));
-    const cIds = new Set((coupon.categoryIds || []).map((id) => String(id)));
-    eligibleTotal = resolvedItems
-      .filter((it) => pIds.has(String(it.productId)) || cIds.has(String(it.categoryId)))
-      .reduce((acc, it) => acc + it.lineTotal, 0);
+  const hasProductTargets = Array.isArray(coupon.productIds) && coupon.productIds.length > 0;
+  const hasCategoryTargets = Array.isArray(coupon.categoryIds) && coupon.categoryIds.length > 0;
+  const hasSpecificTargets = hasProductTargets || hasCategoryTargets;
+
+  if (coupon.productScope === 'specific' && hasSpecificTargets) {
+    const pIds = new Set((coupon.productIds || []).map((id) => String(id)).filter(Boolean));
+    const cIds = new Set((coupon.categoryIds || []).map((id) => String(id)).filter(Boolean));
+
+    eligibleTotal = (resolvedItems || [])
+      .filter((it) => (pIds.size > 0 && pIds.has(String(it.productId))) || (cIds.size > 0 && cIds.has(String(it.categoryId))))
+      .reduce((acc, it) => acc + Number(it.lineTotal || 0), 0);
 
     if (eligibleTotal <= 0) {
       return {
         couponId: null,
         couponCode: cleanCode,
         couponDiscount: 0,
-        couponError: 'This coupon is not applicable to the selected products.',
+        couponError: 'This coupon is not applicable to the selected products/categories.',
+      };
+    }
+  } else {
+    // No specific product/category restriction: applicable to all products/categories in this seller order.
+    eligibleTotal = (resolvedItems || []).reduce((acc, it) => acc + Number(it.lineTotal || 0), 0);
+    if (eligibleTotal <= 0) {
+      return {
+        couponId: null,
+        couponCode: cleanCode,
+        couponDiscount: 0,
+        couponError: 'This coupon is not applicable to the selected items.',
       };
     }
   }
@@ -376,14 +404,23 @@ async function resolveCoupon({ couponCode, userId, sellerId, itemsSubtotal, reso
     );
   }
 
+  discount = Math.round(discount * 100) / 100;
+  if (discount <= 0) {
+    return {
+      couponId: null,
+      couponCode: cleanCode,
+      couponDiscount: 0,
+      couponError: 'This coupon does not provide a valid discount for this order.',
+    };
+  }
+
   return {
     couponId: coupon._id,
     couponCode: coupon.code,
-    couponDiscount: Math.round(discount * 100) / 100,
+    couponDiscount: discount,
     couponError: '',
   };
 }
-
 /**
  * POST /api/orders/checkout-preview
  */
