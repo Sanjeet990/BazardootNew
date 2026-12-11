@@ -25,6 +25,13 @@ const MODERATOR_ROLES = ['super_admin', 'admin', 'customer_support_manager'];
 const REPLY_ROLES = ['super_admin', 'admin', 'customer_support_manager', 'seller'];
 const FLAG_ADMIN_ROLES = ['super_admin', 'admin'];
 
+const AI_COMMENT_LANGUAGES = [
+  { value: 'english', label: 'English', native: 'English', lang: 'en' },
+  { value: 'hindi', label: 'Hindi', native: 'हिन्दी', lang: 'hi' },
+  { value: 'assamese', label: 'Assamese', native: 'অসমীয়া', lang: 'as' },
+  { value: 'bangla', label: 'Bangla', native: 'বাংলা', lang: 'bn' },
+];
+
 export default function ProductCommentsTab({ productId, activeRole, currentUserId }) {
   const canModerate = MODERATOR_ROLES.includes(activeRole);
   const canReply = REPLY_ROLES.includes(activeRole);
@@ -57,6 +64,7 @@ export default function ProductCommentsTab({ productId, activeRole, currentUserI
   const [aiTotalCount, setAiTotalCount] = useState(5);
   const [aiPositivePercent, setAiPositivePercent] = useState(80);
   const [aiAutoApprove, setAiAutoApprove] = useState(true);
+  const [aiLanguages, setAiLanguages] = useState(AI_COMMENT_LANGUAGES.map((language) => language.value));
   const [generatingAi, setGeneratingAi] = useState(false);
 
   const safeTotalCount = Math.max(1, Math.min(30, parseInt(aiTotalCount, 10) || 1));
@@ -184,15 +192,29 @@ export default function ProductCommentsTab({ productId, activeRole, currentUserI
     }
   };
 
+  const toggleAiLanguage = (value) => {
+    setAiLanguages((prev) => {
+      if (prev.includes(value)) {
+        return prev.length === 1 ? prev : prev.filter((language) => language !== value);
+      }
+      return [...prev, value];
+    });
+  };
+
   const handleGenerateAiComments = async (e) => {
     e.preventDefault();
     setGeneratingAi(true);
     try {
-      const res = await apiClient.post(`/api/reviews/product/${productId}/generate-ai`, {
-        totalCount: safeTotalCount,
-        positivePercent: aiPositivePercent,
-        autoApprove: aiAutoApprove,
-      });
+      const res = await apiClient.post(
+        `/api/reviews/product/${productId}/generate-ai`,
+        {
+          totalCount: safeTotalCount,
+          positivePercent: aiPositivePercent,
+          autoApprove: aiAutoApprove,
+          languages: aiLanguages,
+        },
+        { timeout: 240000 } // AI generation can take longer than the shared 30s default.
+      );
       toast.success(res.data?.message || 'AI comments generated successfully.');
       setAiModalOpen(false);
       setPage(1);
@@ -685,6 +707,37 @@ export default function ProductCommentsTab({ productId, activeRole, currentUserI
                 >
                   <X className="w-4 h-4" />
                 </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Comment Languages
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {AI_COMMENT_LANGUAGES.map((language) => (
+                    <label
+                      key={language.value}
+                      className={`min-h-[44px] flex items-center space-x-2 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+                        aiLanguages.includes(language.value)
+                          ? 'border-violet-500 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={aiLanguages.includes(language.value)}
+                        onChange={() => toggleAiLanguage(language.value)}
+                        className="rounded border-slate-300 text-violet-600 focus:ring-violet-500"
+                      />
+                      <span className="min-w-0">
+                        <span className="block">{language.label}</span>
+                        <span lang={language.lang} className="block text-[11px] font-medium opacity-75 truncate">
+                          {language.native}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
               </div>
 
               <div>

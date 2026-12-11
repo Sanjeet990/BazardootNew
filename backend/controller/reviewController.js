@@ -623,7 +623,280 @@ const FALLBACK_RANDOM_NAMES = [
   'Ananya Iyer', 'Siddharth Rao', 'Kavya Menon', 'Vivaan Sharma', 'Nandini Reddy',
   'Aditya Chatterjee', 'Ishita Banerjee', 'Arjun Malhotra', 'Tanvi Kapoor', 'Pranav Patil',
   'Riya Sengupta', 'Nikhil Verma', 'Shreya Pillai', 'Karan Bhatia', 'Pooja Agarwal',
+  'Sana Khan', 'Rahul Ghosh', 'Ira Saxena', 'Dev Shukla', 'Lata Mishra',
+  'Farhan Qureshi', 'Gauri Kulkarni', 'Manish Trivedi', 'Leela Naik', 'Harsh Shetty',
+  'Zoya Khan', 'Aman Chauhan', 'Nisha Patel', 'Vishal Sinha', 'Asha Krishnan',
 ];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const REVIEW_DATE_SPREAD_DAYS = 30;
+const AI_BATCH_SIZE = 6;
+
+const SUPPORTED_COMMENT_LANGUAGES = ['english', 'hindi', 'assamese', 'bangla'];
+const COMMENT_LANGUAGE_ALIASES = {
+  en: 'english',
+  english: 'english',
+  hi: 'hindi',
+  hindi: 'hindi',
+  as: 'assamese',
+  assamese: 'assamese',
+  bn: 'bangla',
+  bangla: 'bangla',
+  bengali: 'bangla',
+};
+
+function normalizeCommentLanguages(value) {
+  let raw = value;
+  if (typeof raw === 'string') raw = raw.split(',');
+  if (!Array.isArray(raw)) return [...SUPPORTED_COMMENT_LANGUAGES];
+
+  const requested = [];
+  raw.forEach((item) => {
+    const key = String(item || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+    const language = COMMENT_LANGUAGE_ALIASES[key] || COMMENT_LANGUAGE_ALIASES[key.replace(/_/g, '')];
+    if (language && !requested.includes(language)) requested.push(language);
+  });
+
+  return requested.length > 0 ? requested : [...SUPPORTED_COMMENT_LANGUAGES];
+}
+
+function nextBatchCounts(missingPositive, missingNegative, maxBatch = AI_BATCH_SIZE) {
+  const totalMissing = Math.max(0, missingPositive) + Math.max(0, missingNegative);
+  if (totalMissing === 0) return { requestedPositive: 0, requestedNegative: 0, requestedTotal: 0 };
+
+  const requestedTotal = Math.min(maxBatch, totalMissing);
+  let requestedPositive = Math.min(
+    missingPositive,
+    Math.max(0, Math.round(requestedTotal * (missingPositive / totalMissing)))
+  );
+  let requestedNegative = Math.min(missingNegative, requestedTotal - requestedPositive);
+  let remaining = requestedTotal - requestedPositive - requestedNegative;
+
+  while (remaining > 0) {
+    if (requestedPositive < missingPositive) {
+      requestedPositive += 1;
+      remaining -= 1;
+    } else if (requestedNegative < missingNegative) {
+      requestedNegative += 1;
+      remaining -= 1;
+    } else {
+      break;
+    }
+  }
+
+  return { requestedPositive, requestedNegative, requestedTotal: requestedPositive + requestedNegative };
+}
+
+function shuffledCopy(list) {
+  const out = Array.isArray(list) ? [...list] : [];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+function randomInt(min, max) {
+  const lo = Math.ceil(min);
+  const hi = Math.floor(max);
+  if (hi <= lo) return lo;
+  return lo + Math.floor(Math.random() * (hi - lo + 1));
+}
+
+function clampInt(value, min, max) {
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function classifyCommentSentiment(item) {
+  const explicit = String(item?.sentiment || '').trim().toLowerCase();
+  if (explicit === 'positive') return 'positive';
+  if (explicit === 'negative') return 'negative';
+  const rating = Number(item?.rating);
+  if (Number.isFinite(rating)) {
+    if (rating >= 4) return 'positive';
+    if (rating >= 1 && rating <= 2) return 'negative';
+    if (explicit === 'neutral' || rating === 3) return 'neutral';
+  }
+  return explicit === 'neutral' ? 'neutral' : 'unknown';
+}
+
+function normalizeGeneratedComment(item) {
+  const comment = String(item?.comment || '').trim();
+  if (!comment) return null;
+  const rawRating = Number(item?.rating);
+  return {
+    comment,
+    title: String(item?.title || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+    userName: String(item?.userName || '').replace(/\s+/g, ' ').trim().slice(0, 60),
+    sentiment: classifyCommentSentiment(item),
+    ratingRaw: Number.isFinite(rawRating) ? rawRating : NaN,
+  };
+}
+
+const FALLBACK_POSITIVE_COMMENTS = [
+  { title: 'Simple to start', comment: 'It was simpler to get started than I expected. I did not need anything extra to try the basic use case.' },
+  { title: 'Useful day to day', comment: 'I use it in my routine now. It handles the straightforward things without getting in my way.' },
+  { title: 'No major hassles', comment: 'No major trouble has come up. It has done what I wanted in normal use.' },
+  { title: 'Sensible purchase', comment: 'It is a sensible purchase for my needs. I am not finding reasons to complicate it.' },
+  { title: 'Easy to live with', comment: 'It is easy to live with. I do not have to adjust my routine just to accommodate it.' },
+  { title: 'Better than feared', comment: 'It has turned out better than I feared. The basic experience has been smooth.' },
+  { title: 'Worth keeping', comment: 'I would keep it. It does its job without asking much from me.' },
+  { title: 'A practical choice', comment: 'It is a practical choice. I prefer simple purchases like this to something I have to fight.' },
+  { title: 'Quietly useful', comment: 'It has worked in ordinary use. Nothing needs extra attention each time.' },
+  { title: 'Satisfied so far', comment: 'I am satisfied so far. It has not created any problems in my regular use.' },
+  { title: 'Matches my needs', comment: 'It matches my needs well enough. I do not feel like I picked the wrong option.' },
+  { title: 'No regrets', comment: 'No regrets so far. It is not complicated when I only need the basics.' },
+];
+
+const FALLBACK_NEGATIVE_COMMENTS = [
+  { title: 'Instructions need clarity', comment: 'The instructions could have been clearer. I spent extra time checking how to get started.' },
+  { title: 'Value feels average', comment: 'It works, but I expected a little more for the price. The value feels only average.' },
+  { title: 'Setup took time', comment: 'Setup was not as straightforward as I hoped. Once sorted, it has not caused other problems.' },
+  { title: 'Packaging was damaged', comment: 'The packaging was not in the best shape when it arrived. The item itself seems okay, but unpacking was messy.' },
+  { title: 'Too many steps', comment: 'It works, but a few things feel unnecessarily complicated. Simple use would be better.' },
+  { title: 'Expectations not met', comment: 'It is okay, but not quite what I expected from the description. I would like clearer details.' },
+  { title: 'Not completely intuitive', comment: 'It takes time to get used to. The first few uses were not as intuitive as I wanted.' },
+  { title: 'Could be simpler', comment: 'The basic use case works, but I wish it were easier to adjust. It could offer a little more convenience.' },
+  { title: 'Not my preference', comment: 'It does the job, but it is not my preferred way of doing things. I would choose something simpler for myself.' },
+  { title: 'Some friction', comment: 'There are small annoyances in regular use. Nothing disastrous, but it could have been smoother.' },
+  { title: 'Guidance could be better', comment: 'The available guidance could be clearer. I had to work out part of the setup myself.' },
+  { title: 'Minor niggles', comment: 'There are minor niggles rather than anything serious. I would not call it a poor product, just less convenient.' },
+];
+
+const FALLBACK_MULTILINGUAL_COMMENTS = {
+  hindi: {
+    positive: [
+      { title: 'आसान शुरुआत', comment: 'शुरू करना मुझे उम्मीद से आसान लगा। बुनियादी उपयोग के लिए कुछ अलग नहीं करना पड़ा।' },
+      { title: 'रोज़मर्रा में काम आया', comment: 'मैं इसे अपनी रोज़मर्रा की दिनचर्या में इस्तेमाल कर रहा हूँ। आसान कामों में यह रास्ते में नहीं आता।' },
+      { title: 'कोई बड़ी परेशानी नहीं', comment: 'अब तक कोई बड़ी दिक्कत नहीं आई। सामान्य उपयोग में यह काम दे रहा है।' },
+      { title: 'समझदार खरीद', comment: 'मेरी ज़रूरतों के लिए यह समझदार खरीद है। मुझे इसे और जटिल बनाने की ज़रूरत नहीं मिल रही।' },
+    ],
+    negative: [
+      { title: 'निर्देश और स्पष्टता', comment: 'निर्देशों को और साफ़ लिखा जा सकता था। शुरू करने के लिए मुझे अतिरिक्त समय लगा।' },
+      { title: 'औसत मूल्य', comment: 'यह काम करता है, लेकिन इस कीमत पर मुझे और उम्मीद थी। मूल्य सिर्फ़ औसत लगता है।' },
+      { title: 'सेटअप में समय', comment: 'सेटअप मुझे उम्मीद से आसान नहीं लगा। ठीक होने के बाद और दिक्कत नहीं आई।' },
+      { title: 'पैकेजिंग', comment: 'पैकेजिंग पहले जैसी अच्छी नहीं थी। सामान ठीक लगता है, लेकिन खोलना थोड़ा परेशान करने वाला था।' },
+    ],
+  },
+  assamese: {
+    positive: [
+      { title: 'সহজ আৰম্ভ', comment: 'আৰম্ভ কৰা আশাতকৈ সহজ লাগিল। সাধাৰণ ব্যৱহাৰৰ বাবে বেছি একো কৰাৰ প্ৰয়োজন নহ’ল।' },
+      { title: 'দৈনন্দিন ব্যৱহাৰ', comment: 'মই এইটো মোৰ দৈনন্দিন জীৱনত ব্যৱহাৰ কৰি আছোঁ। সহজ কামবোৰত ই বাধা নিদিয়ে।' },
+      { title: 'ডাঙৰ সমস্যা নাই', comment: 'এতিয়ালৈকে কোনো ডাঙৰ সমস্যা নহ’ল। স্বাভাৱিক ব্যৱহাৰত এইটো কাম কৰিছে।' },
+      { title: 'বুজি পোৱা ক্ৰয়', comment: 'মোৰ প্ৰয়োজনৰ বাবে এইটো বুজি পোৱা ক্ৰয়। এইটোক অধিক জটিল কৰাৰ প্ৰয়োজন নাই।' },
+    ],
+    negative: [
+      { title: 'নিৰ্দেশনা স্পষ্ট কৰক', comment: 'নিৰ্দেশনাবোৰ অধিক স্পষ্ট হ’ব পাৰিলেহেঁতেন। আৰম্ভ কৰিবলৈ মোৰ অতিৰিক্ত সময় লাগিল।' },
+      { title: 'মূল্য সাধাৰণ', comment: 'এইটো কাম কৰে, কিন্তু দামৰ বিচাৰত মোৰ অধিক আশা আছিল। মূল্য মাত্ৰ সাধাৰণ লাগে।' },
+      { title: 'ছেটআপত সময়', comment: 'ছেটআপ আশাতকৈ সহজ নহ’ল। ঠিক হ’লে আৰু সমস্যা নহ’ল।' },
+      { title: 'পেকেজিং', comment: 'পেকেজিং আগৰ দৰে ভাল নহ’ল। বস্তুটো ঠিক আছে, কিন্তু খোলাটো বিৰক্তিকৰ।' },
+    ],
+  },
+  bangla: {
+    positive: [
+      { title: 'সহজ শুরু', comment: 'শুরু করা ভাবার চেয়ে সহজ লাগল। সাধারণ ব্যবহারের জন্য আলাদা কিছু করতে হয়নি।' },
+      { title: 'প্রতিদিনের কাজে', comment: 'আমি এটা প্রতিদিনের রুটিনে ব্যবহার করছি। সহজ কাজগুলোয় এটা বাধা হয় না।' },
+      { title: 'বড় সমস্যা নেই', comment: 'এখনো কোনো বড় সমস্যা হয়নি। স্বাভাবিক ব্যবহারে এটা কাজ করছে।' },
+      { title: 'বোধগম্য কেনাকাটা', comment: 'আমার প্রয়োজনের জন্য এটা বোধগম্য কেনাকাটা। এটাকে আরও জটিল করার দরকার পড়ছে না।' },
+    ],
+    negative: [
+      { title: 'নির্দেশনা আরও পরিষ্কার', comment: 'নির্দেশনাগুলো আরও পরিষ্কার হতে পারত। শুরু করতে আমার বাড়তি সময় লেগেছে।' },
+      { title: 'মূল্য সাধারণ', comment: 'এটা কাজ করে, কিন্তু দামের তুলনায় আমি আরও আশা করেছিলাম। মূল্য মাত্র সাধারণ লাগে।' },
+      { title: 'সেটআপে সময়', comment: 'সেটআপ ভাবার চেয়ে সহজ ছিল না। ঠিক হলে আর সমস্যা হয়নি।' },
+      { title: 'প্যাকেজিং', comment: 'প্যাকেজিং আগের মতো ভালো ছিল না। জিনিসটা ঠিক আছে, তবে খোলা ঝামেলার।' },
+    ],
+  },
+};
+
+function fallbackGeneratedComments(sentiment, count, languages = SUPPORTED_COMMENT_LANGUAGES) {
+  const requestedLanguages = normalizeCommentLanguages(languages);
+  const poolsByLanguage = {
+    english: {
+      positive: FALLBACK_POSITIVE_COMMENTS,
+      negative: FALLBACK_NEGATIVE_COMMENTS,
+    },
+    ...FALLBACK_MULTILINGUAL_COMMENTS,
+  };
+  const pools = requestedLanguages.map((language) => ({
+    language,
+    templates: shuffledCopy(poolsByLanguage[language]?.[sentiment] || poolsByLanguage.english[sentiment]),
+  }));
+  const languageCycle = shuffledCopy(requestedLanguages);
+  const perLanguageIndex = {};
+  const output = [];
+
+  for (let idx = 0; idx < count; idx += 1) {
+    const language = languageCycle[idx % languageCycle.length];
+    const poolEntry = pools.find((entry) => entry.language === language) || pools[0];
+    const templateIndex = perLanguageIndex[language] || 0;
+    const template = poolEntry.templates[templateIndex % poolEntry.templates.length];
+    perLanguageIndex[language] = templateIndex + 1;
+    output.push({
+      comment: template.comment,
+      title: template.title,
+      userName: '',
+      sentiment,
+      ratingRaw: sentiment === 'positive' ? randomInt(4, 5) : randomInt(1, 2),
+    });
+  }
+  return output;
+}
+
+function distributeAcrossLanguages(selected, languages) {
+  const requestedLanguages = normalizeCommentLanguages(languages);
+  const assignments = { positive: shuffledCopy(requestedLanguages), negative: shuffledCopy(requestedLanguages) };
+  const counters = { positive: 0, negative: 0 };
+
+  return selected.map(({ item, sentiment }) => {
+    const pool = assignments[sentiment];
+    const language = pool[counters[sentiment] % pool.length];
+    counters[sentiment] += 1;
+
+    if (language === 'english') {
+      const hasIndicScript = /[\u0900-\u09FF]/.test(`${item.title || ''} ${item.comment || ''}`);
+      if (!hasIndicScript) return { item, sentiment };
+      const template = fallbackGeneratedComments(sentiment, 1, ['english'])[0];
+      return { item: { ...item, title: template.title, comment: template.comment }, sentiment };
+    }
+
+    const template = fallbackGeneratedComments(sentiment, 1, [language])[0];
+    return {
+      item: { ...item, title: template.title, comment: template.comment },
+      sentiment,
+    };
+  });
+}
+
+function pickUniqueName(rawName, usedNames, fallbackNames, pickIndex) {
+  const normalize = (value) => String(value || '').trim().toLowerCase();
+  let candidate = String(rawName || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!candidate || usedNames.has(normalize(candidate))) {
+    const fallback = fallbackNames.find((name) => !usedNames.has(normalize(name)));
+    candidate =
+      fallback ||
+      `${FALLBACK_RANDOM_NAMES[pickIndex % FALLBACK_RANDOM_NAMES.length]} ${Math.floor(pickIndex / FALLBACK_RANDOM_NAMES.length) + 1}`;
+  }
+  usedNames.add(normalize(candidate));
+  return candidate;
+}
+
+function ratingForGeneratedComment(item, sentiment) {
+  const rawRating = Number(item?.ratingRaw ?? item?.rating);
+  const rounded = Number.isFinite(rawRating) ? Math.round(rawRating) : NaN;
+  if (sentiment === 'positive') {
+    return rounded === 4 || rounded === 5 ? rounded : randomInt(4, 5);
+  }
+  if (sentiment === 'negative') {
+    return rounded === 1 || rounded === 2 ? rounded : randomInt(1, 2);
+  }
+  return Number.isFinite(rounded) ? clampInt(rounded, 1, 5) : randomInt(4, 5);
+}
+
+function randomReviewTimestamp(nowMs) {
+  const start = Math.max(0, nowMs - REVIEW_DATE_SPREAD_DAYS * DAY_MS);
+  const span = Math.max(0, nowMs - start);
+  return new Date(start + Math.floor(Math.random() * (span + 1)));
+}
 
 /**
  * ADMIN / SUPER ADMIN: POST /api/reviews/product/:productId/generate-ai
@@ -644,6 +917,7 @@ exports.generateAiProductComments = async (req, res) => {
     const positiveCount = Math.round((totalCount * positivePercent) / 100);
     const negativeCount = totalCount - positiveCount;
     const autoApprove = req.body?.autoApprove !== undefined ? Boolean(req.body.autoApprove) : true;
+    const requestedLanguages = normalizeCommentLanguages(req.body?.languages ?? req.body?.language);
 
     const product = await Product.findById(productId)
       .populate('categoryId', 'name')
@@ -679,90 +953,149 @@ exports.generateAiProductComments = async (req, res) => {
       });
     }
 
-    const { task, messages } = buildMessages(
+    const productContext = {
+      productName: product.name || '',
+      brand: product.brand || '',
+      category: product.categoryId?.name || '',
+      shortDescription: product.shortDescription || '',
+      description: String(product.description || '').slice(0, 800),
+      sellingPrice: product.sellingPrice || 0,
+    };
+
+    const { task } = buildMessages(
       'product_comments',
       { totalCount, positiveCount, negativeCount },
-      {
-        productName: product.name || '',
-        brand: product.brand || '',
-        category: product.categoryId?.name || '',
-        shortDescription: product.shortDescription || '',
-        description: String(product.description || '').slice(0, 800),
-        sellingPrice: product.sellingPrice || 0,
-      }
+      productContext
     );
 
-    let aiResult;
-    try {
-      aiResult = await createJsonCompletion(textConfig, messages, {
-        temperature: task.temperature,
-        maxTokens: task.maxTokens,
-      });
-    } catch (aiError) {
-      return res.status(502).json({
-        status: 'fail',
-        code: 'AI_PROVIDER_ERROR',
-        message: aiError.message || 'The text AI provider failed to generate comments.',
-      });
+    const matchingFor = (items, sentiment, count) =>
+      items.filter((c) => c.sentiment === sentiment).slice(0, count);
+
+    let normalizedComments = [];
+    let chosenPositives = [];
+    let chosenNegatives = [];
+    let lastProviderError = null;
+    let generationRounds = 0;
+
+    // Small rounds are substantially more reliable than asking one response to contain the whole batch.
+    const maxGenerationRounds = Math.max(12, totalCount + 10);
+    while (
+      (chosenPositives.length < positiveCount || chosenNegatives.length < negativeCount) &&
+      generationRounds < maxGenerationRounds
+    ) {
+      const missingPositive = positiveCount - chosenPositives.length;
+      const missingNegative = negativeCount - chosenNegatives.length;
+      const { requestedPositive, requestedNegative, requestedTotal } = nextBatchCounts(
+        missingPositive,
+        missingNegative,
+        AI_BATCH_SIZE
+      );
+      generationRounds += 1;
+
+      try {
+        const roundMessages = buildMessages(
+          'product_comments',
+          {
+            totalCount: requestedTotal,
+            positiveCount: requestedPositive,
+            negativeCount: requestedNegative,
+            languages: requestedLanguages,
+          },
+          {
+            ...productContext,
+            avoidUserNames: normalizedComments.map((c) => c.userName).filter(Boolean).slice(0, 20),
+            avoidTitles: normalizedComments.map((c) => c.title).filter(Boolean).slice(0, 20),
+            avoidCommentOpenings: normalizedComments.map((c) => c.comment.slice(0, 120)).slice(0, 20),
+          }
+        ).messages;
+        roundMessages[1] = {
+          ...roundMessages[1],
+          content: `${roundMessages[1].content}\nADDITIONAL BATCH INSTRUCTION: This is part of a larger batch. Produce ONLY the ${requestedTotal} requested comments (${requestedPositive} positive, ${requestedNegative} negative); do not repeat any name, title, phrasing or opening already used in TASK DATA. Keep each comment entirely in one selected language and distribute ${requestedLanguages.join(', ')} across the larger batch.`,
+        };
+
+        const roundResult = await createJsonCompletion(textConfig, roundMessages, {
+          temperature: task.temperature,
+          maxTokens: Math.max(600, requestedTotal * 300),
+        });
+        const roundComments = (Array.isArray(roundResult?.comments) ? roundResult.comments : [])
+          .map(normalizeGeneratedComment)
+          .filter(Boolean);
+        normalizedComments = [...normalizedComments, ...roundComments];
+        chosenPositives = matchingFor(normalizedComments, 'positive', positiveCount);
+        chosenNegatives = matchingFor(normalizedComments, 'negative', negativeCount);
+      } catch (providerError) {
+        lastProviderError = providerError;
+        console.warn(`AI product comment generation round ${generationRounds} failed:`, providerError.message);
+      }
     }
 
-    const rawComments = Array.isArray(aiResult?.comments) ? aiResult.comments : [];
-    if (rawComments.length === 0) {
+    if (normalizedComments.length === 0) {
+      if (lastProviderError) {
+        return res.status(502).json({
+          status: 'fail',
+          code: 'AI_PROVIDER_ERROR',
+          message: lastProviderError.message || 'The text AI provider failed to generate comments.',
+        });
+      }
       return res.status(502).json({
         status: 'fail',
         message: 'AI returned no comments. Please try again.',
       });
     }
 
-    const positives = rawComments.filter((c) => c?.sentiment === 'positive' || Number(c?.rating) >= 4);
-    const negatives = rawComments.filter((c) => c?.sentiment === 'negative' || (Number(c?.rating) >= 1 && Number(c?.rating) <= 2));
-    const selected = [
-      ...positives.slice(0, positiveCount),
-      ...negatives.slice(0, negativeCount),
-    ];
-
-    // Fill any shortfall from remaining AI items so totalCount is respected
-    if (selected.length < totalCount) {
-      const used = new Set(selected);
-      for (const item of rawComments) {
-        if (selected.length >= totalCount) break;
-        if (!used.has(item)) {
-          selected.push(item);
-          used.add(item);
-        }
-      }
+    // If the provider repeatedly omits a requested sentiment, fill only matching safe fillers—never mismatched content.
+    const positiveShortfall = positiveCount - chosenPositives.length;
+    const negativeShortfall = negativeCount - chosenNegatives.length;
+    if (positiveShortfall > 0) {
+      chosenPositives = [...chosenPositives, ...fallbackGeneratedComments('positive', positiveShortfall, requestedLanguages)];
+    }
+    if (negativeShortfall > 0) {
+      chosenNegatives = [...chosenNegatives, ...fallbackGeneratedComments('negative', negativeShortfall, requestedLanguages)];
     }
 
-    const now = new Date();
-    const docs = selected
-      .slice(0, totalCount)
-      .map((item, idx) => {
-        const commentText = String(item?.comment || '').trim();
-        if (!commentText) return null;
-        const isNegativeSlot = idx >= positiveCount;
-        const rawRating = Number(item?.rating);
-        let rating = Number.isFinite(rawRating) ? Math.min(5, Math.max(1, Math.round(rawRating))) : isNegativeSlot ? 2 : 5;
-        if (item?.sentiment === 'positive' && rating < 4) rating = 5;
-        if (item?.sentiment === 'negative' && rating > 2) rating = 2;
+    // Interleave positive and negative comments randomly instead of clustering by sentiment.
+    const selected = distributeAcrossLanguages(
+      shuffledCopy([
+        ...chosenPositives.map((item) => ({ item, sentiment: 'positive' })),
+        ...chosenNegatives.map((item) => ({ item, sentiment: 'negative' })),
+      ]).slice(0, totalCount),
+      requestedLanguages
+    );
 
-        const userName =
-          String(item?.userName || '').trim() ||
-          FALLBACK_RANDOM_NAMES[idx % FALLBACK_RANDOM_NAMES.length];
+    const usedNames = new Set();
+    const usedTitles = new Set();
+    const shuffledFallbackNames = shuffledCopy(FALLBACK_RANDOM_NAMES);
 
-        return {
-          productId,
-          userId: null,
-          isAiGenerated: true,
-          userName,
-          rating,
-          title: String(item?.title || '').trim(),
-          comment: commentText,
-          isApproved: autoApprove,
-          approvedBy: autoApprove ? req.user._id : null,
-          approvedAt: autoApprove ? now : null,
-        };
-      })
-      .filter(Boolean);
+    const nowMs = Date.now();
+
+    // Spread reviews across recent history with per-comment timestamps instead of one insertion time.
+    const docs = selected.map(({ item, sentiment }, idx) => {
+      const createdAt = randomReviewTimestamp(nowMs);
+      const titleKey = item.title.trim().toLowerCase();
+      let title = item.title;
+      if (titleKey) {
+        if (usedTitles.has(titleKey)) title = '';
+        else usedTitles.add(titleKey);
+      }
+
+      const userName = pickUniqueName(item.userName, usedNames, shuffledFallbackNames, idx);
+      const rating = ratingForGeneratedComment(item, sentiment);
+
+      return {
+        productId,
+        userId: null,
+        isAiGenerated: true,
+        userName,
+        rating,
+        title,
+        comment: item.comment,
+        isApproved: autoApprove,
+        approvedBy: autoApprove ? req.user._id : null,
+        approvedAt: autoApprove ? new Date(createdAt.getTime()) : null,
+        createdAt,
+        updatedAt: new Date(createdAt.getTime()),
+      };
+    });
 
     if (docs.length === 0) {
       return res.status(502).json({
@@ -773,7 +1106,7 @@ exports.generateAiProductComments = async (req, res) => {
 
     const inserted = await ProductReview.insertMany(docs);
     const actualPositive = docs.filter((d) => d.rating >= 4).length;
-    const actualNegative = docs.length - actualPositive;
+    const actualNegative = docs.filter((d) => d.rating <= 2).length;
 
     return res.status(201).json({
       status: 'success',

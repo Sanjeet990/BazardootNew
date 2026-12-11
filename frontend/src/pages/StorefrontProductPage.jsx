@@ -718,7 +718,7 @@ export default function StorefrontProductPage({ productId, onBack, onSelectCateg
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center space-x-2">
-                      <span className="inline-flex items-center space-x-0.5 px-2 py-0.5 rounded bg-emerald-600 text-white text-[11px] font-bold">
+                      <span className={`inline-flex items-center space-x-0.5 px-2 py-0.5 rounded text-white text-[11px] font-bold ${rev.rating <= 2 ? "bg-red-600" : rev.rating <= 3 ? "bg-orange-500" : rev.rating < 4 ? "bg-yellow-500" : "bg-emerald-600"}`}>
                         <span>{rev.rating}</span>
                         <Star className="w-2.5 h-2.5 fill-current" />
                       </span>

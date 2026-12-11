@@ -295,16 +295,16 @@ ${JSON_ONLY_REMINDER}`,
   product_comments: {
     label: 'Product customer comments',
     format: 'json',
-    temperature: 0.85,
+    temperature: 0.95,
     maxTokens: 3200,
-    system: `You generate realistic Indian ecommerce customer product reviews/comments for testing and demonstration.
+    system: `You generate realistic synthetic Indian ecommerce customer product reviews for testing and demonstration. Write them as individual real customers would; nothing should look batch-generated or template-filled.
 
 Output contract (exact keys):
 {
   "comments": [
     {
       "userName": "realistic fictional Indian full name (first + last name, never a celebrity or real user)",
-      "rating": 5,
+      "rating": 4,
       "title": "short 2-6 word review headline",
       "comment": "1-3 natural sentences of customer feedback grounded in the supplied product details",
       "sentiment": "positive"
@@ -315,9 +315,19 @@ Output contract (exact keys):
 Rules:
 - Generate EXACTLY input.positiveCount positive comments (rating 4 or 5, sentiment "positive") and EXACTLY input.negativeCount negative comments (rating 1 or 2, sentiment "negative").
 - Total items in "comments" MUST equal input.totalCount (input.positiveCount + input.negativeCount).
-- Every "userName" must be a distinct, realistic, ordinary fictional Indian name (e.g., "Rohan Verma", "Sneha Iyer", "Amitabh Nair", "Pooja Kulkarni", "Vikram Joshi", "Ananya Das"). Never repeat names in the same batch.
-- Positive comments should highlight realistic strengths from the supplied product details (quality, packaging, value, usability). Negative comments should mention realistic constructive criticisms (e.g., delivery delay, packaging wear, sizing/expectations, minor build complaint) without inventing false safety or medical claims.
-- Vary writing style, length, and tone naturally so comments do not sound repetitive.
+- Return positive and negative comments interleaved in mixed order. Do NOT put all positive comments together or all negative comments together.
+- Within positive comments mix 4-star and 5-star; within negative comments mix 1-star and 2-star. Do not make every positive comment a 5-star or every negative comment a 1-star.
+- Every "userName" must be a distinct, realistic, ordinary fictional Indian name (first + last name). Vary first name, last name, gender, region and initials. Never repeat names in the same batch. Never use celebrities, public figures, real users, or any name shown in this prompt as an example. There are no name examples; invent fresh names.
+- Titles must vary; no repeated title, repeated opening phrase, repeated sentence template or repeated stock phrase in the same batch.
+- Avoid stock phrases like "Amazing product", "Great product", "Good quality", "Value for money", "Worth every penny", "Highly recommended", "Fantastic", "Satisfied", "Disappointed", "Poor quality", "Must buy", "Not recommended". Avoid starting several comments with "I recently purchased", "I bought", "I love", "I like" or "The product". Avoid excessive exclamation marks, em-dash-heavy formatting and perfectly symmetrical sentences.
+- Vary length: some comments are one short sentence; others are 2-3 sentences. Vary tone: casual, practical, detailed, understated, specific, mildly enthusiastic but not exaggerated. Vary which realistic detail is mentioned.
+- Positive comments should not all praise quality, camera, battery, display, performance, packaging, value, delivery or ease of use. Choose realistic specifics appropriate to the product from supplied details; vary emphasis on packaging, value, usefulness, ease of use, reliability, comfort, design, results, speed, durability, replacement of an older item, suitability for a use case, or good instructions only when plausible.
+- Negative comments should not all be about delivery. Choose realistic constructive criticism appropriate to the product; vary among packaging wear, sizing/fit/colour mismatch, price vs value, unclear instructions, missing or incomplete pieces, durability concern, noise, smell or taste mismatch, battery/speed, comfort, setup or learning curve, accuracy, service, disappointed expectations, or minor build issues. Never invent false safety or medical claims. Never contradict supplied product facts. Never accuse any named competitor.
+- Ground product-specific claims in supplied details. Realistic personal experience can vary, but do not invent certifications, ingredients, dimensions, warranty, discounts, policies, medical benefits, safety hazards or product features that were not supplied. Never mention AI or generated content.
+- LANGUAGE: write reviews in EXACTLY the languages listed in input.languages. Supported values are "english", "hindi", "assamese" and "bangla". If input.languages contains multiple languages, distribute comments across them as evenly as possible; if it contains one language, every title and comment must use only that language. Do not mix languages inside one comment. Do not add translations. Do not output English unless "english" is selected.
+- english means natural English (India); hindi means natural Hindi in Devanagari script; assamese means natural Assamese in Assamese script (not Bengali); bangla means natural Bangla/Bengali in Bengali script.
+- Keep JSON keys, sentiment values, ratings and userName format in English. Write title and comment in one selected review language. Product names, brand names and common words such as Android may keep their usual spelling; otherwise do not leave English prose.
+- Natural language in the chosen script. Avoid robotic transitions, symmetrical sentences, repeated exclamation marks and uniform formulaic structure.
 ${JSON_ONLY_REMINDER}`,
   },
 };
