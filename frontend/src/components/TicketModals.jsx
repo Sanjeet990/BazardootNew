@@ -17,6 +17,7 @@ import {
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 import { triggerNotificationRefresh } from '../atoms/notificationAtom';
+import { useAuth } from '../atoms/authAtom';
 
 export const TICKET_STATUS_META = {
   open: {
@@ -415,15 +416,19 @@ export function CreateTicketModal({ isOpen, onClose, onSuccess }) {
  * Admin / Super Admin: Assign or Reassign Ticket Modal
  */
 export function AssignTicketModal({ isOpen, ticket, onClose, onSuccess }) {
+  const { activeRole } = useAuth();
+  const isAgent = activeRole === 'customer_support_agent';
   const [staffList, setStaffList] = useState([]);
   const [loadingStaff, setLoadingStaff] = useState(false);
   const [search, setSearch] = useState('');
   const [selectedUserId, setSelectedUserId] = useState('');
+  const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
     setSearch('');
+    setNote('');
     setSelectedUserId(ticket?.assignedTo?._id || ticket?.assignedTo || '');
 
     let active = true;
@@ -457,10 +462,15 @@ export function AssignTicketModal({ isOpen, ticket, onClose, onSuccess }) {
   });
 
   const handleSave = async (assigneeId) => {
+    if (isAgent && assigneeId && !note.trim()) {
+      toast.warning('Add an escalation note for the support manager.');
+      return;
+    }
     setSaving(true);
     try {
       const res = await apiClient.patch(`/api/tickets/${ticket._id}/assign`, {
         assignedTo: assigneeId || null,
+        ...(isAgent && note.trim() ? { note: note.trim() } : {}),
       });
       toast.success(res.data?.message || 'Ticket assignment updated');
       triggerNotificationRefresh();
@@ -487,7 +497,11 @@ export function AssignTicketModal({ isOpen, ticket, onClose, onSuccess }) {
             </div>
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                {ticket.assignedTo ? 'Reassign Ticket' : 'Assign Ticket'}
+                {isAgent
+                  ? 'Escalate Ticket to Manager'
+                  : ticket.assignedTo
+                    ? 'Reassign Ticket'
+                    : 'Assign Ticket'}
               </h3>
               <p className="text-[11px] text-slate-400 font-mono">
                 {ticket.ticketNumber} • {ticket.subject}
@@ -510,7 +524,7 @@ export function AssignTicketModal({ isOpen, ticket, onClose, onSuccess }) {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search staff by name, email, or role..."
+            placeholder={isAgent ? 'Search support managers by name or email...' : 'Search staff by name, email, or role...'}
             className="w-full bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-indigo-500"
           />
         </div>
@@ -558,9 +572,27 @@ export function AssignTicketModal({ isOpen, ticket, onClose, onSuccess }) {
           )}
         </div>
 
+        {isAgent && (
+          <div className="space-y-1.5 shrink-0">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+              Escalation Note (internal, required)
+            </label>
+            <textarea
+              rows={2}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Explain what the manager needs to handle, e.g. refund approval pending..."
+              className="w-full bg-amber-50/60 dark:bg-amber-950/20 text-xs text-slate-900 dark:text-white px-3 py-2 rounded-xl border border-amber-200 dark:border-amber-800/70 focus:outline-none focus:border-amber-500"
+            />
+            <p className="text-[10px] text-slate-400">
+              The note is added as an internal message in the ticket and is not visible to the customer.
+            </p>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 shrink-0">
           <div>
-            {ticket.assignedTo && (
+            {ticket.assignedTo && !isAgent && (
               <button
                 type="button"
                 onClick={() => handleSave(null)}
@@ -583,10 +615,16 @@ export function AssignTicketModal({ isOpen, ticket, onClose, onSuccess }) {
             <button
               type="button"
               onClick={() => handleSave(selectedUserId)}
-              disabled={saving || !selectedUserId}
+              disabled={saving || !selectedUserId || (isAgent && !note.trim())}
               className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md shadow-indigo-600/20 disabled:opacity-50"
             >
-              {saving ? 'Saving...' : ticket.assignedTo ? 'Reassign Ticket' : 'Assign Ticket'}
+              {saving
+                ? 'Saving...'
+                : isAgent
+                  ? 'Escalate to Manager'
+                  : ticket.assignedTo
+                    ? 'Reassign Ticket'
+                    : 'Assign Ticket'}
             </button>
           </div>
         </div>
@@ -605,6 +643,7 @@ export function TicketDetailModal({
   refreshKey = 0,
   currentUser,
   isAdminManager = false,
+  canRequestAssign = false,
   onClose,
   onUpdated,
   onRequestAssign,
@@ -876,7 +915,7 @@ export function TicketDetailModal({
                   )
                 )}
 
-                {isAdminManager && onRequestAssign && (
+                {canRequestAssign && onRequestAssign && (
                   <button
                     type="button"
                     onClick={() => onRequestAssign(ticket)}

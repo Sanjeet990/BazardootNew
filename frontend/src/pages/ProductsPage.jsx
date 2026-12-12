@@ -26,6 +26,8 @@ const APPROVER_ROLES = ['super_admin', 'admin', 'spm', 'dpm', 'customer_support_
 export default function ProductsPage({ onOpenForm, pendingOnly = false }) {
   const { activeRole } = useAuth();
   const canApprove = APPROVER_ROLES.includes(activeRole);
+  // Support agents can browse the catalog read-only.
+  const isReadOnly = activeRole === 'customer_support_agent';
 
   useEffect(() => {
     setPageMeta({
@@ -204,7 +206,7 @@ export default function ProductsPage({ onOpenForm, pendingOnly = false }) {
           )}
         </div>
 
-        {!pendingOnly && (
+        {!pendingOnly && !isReadOnly && (
           <button
             type="button"
             onClick={() => onOpenForm('new', 'add')}
@@ -272,20 +274,25 @@ export default function ProductsPage({ onOpenForm, pendingOnly = false }) {
                       icon: Eye,
                       onClick: () => onOpenForm(item._id, 'view'),
                     },
-                    {
-                      label: 'Edit',
-                      icon: Edit,
-                      onClick: () => onOpenForm(item._id, 'edit'),
-                    },
-                    {
-                      label: item.isActive ? 'Deactivate' : 'Activate',
-                      icon: Power,
-                      iconClass: item.isActive ? 'text-amber-500' : 'text-emerald-500',
-                      onClick: () => handleToggleActive(item),
-                    },
                   ];
 
-                  if (canApprove) {
+                  if (!isReadOnly) {
+                    rowActions.push(
+                      {
+                        label: 'Edit',
+                        icon: Edit,
+                        onClick: () => onOpenForm(item._id, 'edit'),
+                      },
+                      {
+                        label: item.isActive ? 'Deactivate' : 'Activate',
+                        icon: Power,
+                        iconClass: item.isActive ? 'text-amber-500' : 'text-emerald-500',
+                        onClick: () => handleToggleActive(item),
+                      }
+                    );
+                  }
+
+                  if (canApprove && !isReadOnly) {
                     if (approvalStatus !== 'approved') {
                       rowActions.push({
                         label: 'Approve',
@@ -313,12 +320,14 @@ export default function ProductsPage({ onOpenForm, pendingOnly = false }) {
                     });
                   }
 
-                  rowActions.push({
-                    label: 'Delete',
-                    icon: Trash2,
-                    danger: true,
-                    onClick: () => setDeleteTarget(item),
-                  });
+                  if (!isReadOnly) {
+                    rowActions.push({
+                      label: 'Delete',
+                      icon: Trash2,
+                      danger: true,
+                      onClick: () => setDeleteTarget(item),
+                    });
+                  }
 
                   return (
                     <tr

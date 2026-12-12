@@ -11,8 +11,12 @@ import {
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 import { setPageMeta } from '../utils/seo';
+import { useAuth } from '../atoms/authAtom';
 
 export default function AdminReturnDetailsPage({ returnId, onBack }) {
+  const { activeRole } = useAuth();
+  // Support agents can inspect returns read-only.
+  const isReadOnly = activeRole === 'customer_support_agent';
   const [ret, setRet] = useState(null);
   const [loading, setLoading] = useState(true);
   const [nextStatus, setNextStatus] = useState('requested');
@@ -167,6 +171,7 @@ export default function AdminReturnDetailsPage({ returnId, onBack }) {
         </div>
 
         <div className="lg:col-span-4 space-y-5">
+          {!isReadOnly && (
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-800 pb-2">
               Update Return Status
@@ -204,6 +209,7 @@ export default function AdminReturnDetailsPage({ returnId, onBack }) {
               <span>{saving ? 'Updating...' : 'Save Return Status'}</span>
             </button>
           </div>
+          )}
 
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-2 text-xs">
             <div className="flex items-center space-x-2 font-extrabold text-slate-900 dark:text-white">

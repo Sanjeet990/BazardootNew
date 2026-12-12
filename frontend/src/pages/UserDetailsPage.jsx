@@ -72,6 +72,8 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
   const { activeRole } = useAuth();
   const isAdmin = ['super_admin', 'admin'].includes(activeRole);
   const canVerifyUser = ['super_admin', 'admin', 'customer_support_manager'].includes(activeRole);
+  // Support agents can inspect users read-only.
+  const isReadOnly = activeRole === 'customer_support_agent';
   const [userData, setUserData] = useState(null);
   const [rolesMeta, setRolesMeta] = useState([]);
   const [docTypesMeta, setDocTypesMeta] = useState([]);
@@ -646,23 +648,27 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
             <RefreshCw className="w-4 h-4" />
           </button>
 
-          <button
-            onClick={() => setEditUserModalOpen(true)}
-            type="button"
-            className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60 transition-colors shadow-sm shrink-0"
-          >
-            <Edit className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-            <span>Edit</span>
-          </button>
+          {!isReadOnly && (
+            <>
+              <button
+                onClick={() => setEditUserModalOpen(true)}
+                type="button"
+                className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60 transition-colors shadow-sm shrink-0"
+              >
+                <Edit className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                <span>Edit</span>
+              </button>
 
-          <button
-            onClick={() => setManageRolesModalOpen(true)}
-            type="button"
-            className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors shadow-sm shrink-0"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-            <span>Roles</span>
-          </button>
+              <button
+                onClick={() => setManageRolesModalOpen(true)}
+                type="button"
+                className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors shadow-sm shrink-0"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                <span>Roles</span>
+              </button>
+            </>
+          )}
 
           {isSPM && (
             <button
@@ -708,18 +714,20 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
             </button>
           )}
 
-          <button
-            onClick={() => setBanModalOpen(true)}
-            type="button"
-            className={`inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors shadow-sm border shrink-0 ${
-              userData.isActive
-                ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60'
-                : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
-            }`}
-          >
-            {userData.isActive ? <UserX className="w-3.5 h-3.5 shrink-0" /> : <UserCheck className="w-3.5 h-3.5 shrink-0" />}
-            <span>{userData.isActive ? 'Ban' : 'Unban'}</span>
-          </button>
+          {!isReadOnly && (
+            <button
+              onClick={() => setBanModalOpen(true)}
+              type="button"
+              className={`inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors shadow-sm border shrink-0 ${
+                userData.isActive
+                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60'
+                  : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
+              }`}
+            >
+              {userData.isActive ? <UserX className="w-3.5 h-3.5 shrink-0" /> : <UserCheck className="w-3.5 h-3.5 shrink-0" />}
+              <span>{userData.isActive ? 'Ban' : 'Unban'}</span>
+            </button>
+          )}
         </div>
       </div>
 

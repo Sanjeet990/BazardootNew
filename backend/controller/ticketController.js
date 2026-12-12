@@ -4,7 +4,7 @@ const mongoose = require('mongoose');
 const Ticket = require('../models/Ticket');
 const User = require('../models/User');
 const { UPLOADS_ROOT } = require('../middleware/uploadMiddleware');
-const { sendNotification, notifyAdmins } = require('../utils/notificationService');
+const { sendNotification } = require('../utils/notificationService');
 
 const VALID_CATEGORIES = [
   'general',
@@ -78,9 +78,21 @@ function isAdminPortalUser(req) {
   );
 }
 
+function isSupportManager(req) {
+  return getEffectiveActiveRole(req) === 'customer_support_manager';
+}
+
+/**
+ * Staff members who can see internal notes and manage any ticket in the queue.
+ * Support agents are deliberately excluded: they only handle tickets assigned to them.
+ */
+function isPortalStaff(req) {
+  return isAdminPortalUser(req) || isSupportManager(req);
+}
+
 function canAccessTicket(req, ticket) {
   if (!req.user || !ticket) return false;
-  if (isAdminPortalUser(req)) return true;
+  if (isPortalStaff(req)) return true;
 
   const uid = String(req.user._id);
   const creatorId = String(ticket.createdBy?._id || ticket.createdBy || '');
@@ -114,13 +126,31 @@ const POPULATE_SPEC = [
 function sanitizeTicketForViewer(ticketDoc, req) {
   const obj = typeof ticketDoc.toObject === 'function' ? ticketDoc.toObject() : { ...ticketDoc };
   const isStaffViewer =
-    isAdminPortalUser(req) ||
+    isPortalStaff(req) ||
     (obj.assignedTo && String(obj.assignedTo._id || obj.assignedTo) === String(req.user._id));
 
   if (!isStaffViewer && Array.isArray(obj.comments)) {
     obj.comments = obj.comments.filter((c) => !c.isInternal);
   }
   return obj;
+}
+
+/**
+ * Notify the whole support inbox (admins + support managers) about new tickets.
+ * Support agents are notified when a ticket is assigned to them.
+ */
+async function notifySupportTeam(payload) {
+  const staff = await User.find({
+    isActive: true,
+    roles: { $in: ['super_admin', 'admin', 'customer_support_manager'] },
+  })
+    .select('_id')
+    .lean();
+
+  return sendNotification({
+    ...payload,
+    recipients: staff.map((u) => u._id),
+  });
 }
 
 /**
@@ -218,6 +248,8 @@ async function getMyTickets(req, res) {
  */
 async function getManageTickets(req, res) {
   try {
+    const role = getEffectiveActiveRole(req);
+    const isAgent = role === 'customer_support_agent';
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const limit = Math.max(1, parseInt(req.query.limit, 10) || 15);
     const statusFilter = String(req.query.status || 'all').toLowerCase();
@@ -226,6 +258,11 @@ async function getManageTickets(req, res) {
     const search = String(req.query.search || '').trim();
 
     const andConditions = [];
+
+    // Agents only ever work through the tickets assigned to them.
+    if (isAgent) {
+      andConditions.push({ assignedTo: req.user._id });
+    }
 
     if (statusFilter === 'active') {
       andConditions.push({ status: { $in: ACTIVE_STATUSES } });
@@ -239,12 +276,16 @@ async function getManageTickets(req, res) {
       andConditions.push({ priority: priorityFilter });
     }
 
-    if (assignedFilter === 'unassigned') {
-      andConditions.push({ assignedTo: null });
-    } else if (assignedFilter === 'assigned') {
-      andConditions.push({ assignedTo: { $ne: null } });
-    } else if (assignedFilter !== 'all' && mongoose.Types.ObjectId.isValid(assignedFilter)) {
-      andConditions.push({ assignedTo: assignedFilter });
+    if (!isAgent) {
+      if (assignedFilter === 'unassigned') {
+        andConditions.push({ assignedTo: null });
+      } else if (assignedFilter === 'assigned') {
+        andConditions.push({ assignedTo: { $ne: null } });
+      } else if (assignedFilter === 'me') {
+        andConditions.push({ assignedTo: req.user._id });
+      } else if (assignedFilter !== 'all' && mongoose.Types.ObjectId.isValid(assignedFilter)) {
+        andConditions.push({ assignedTo: assignedFilter });
+      }
     }
 
     if (search) {
@@ -268,6 +309,9 @@ async function getManageTickets(req, res) {
 
     const query = andConditions.length > 0 ? { $and: andConditions } : {};
 
+    // Agents see their own queue in the KPI strip; managers/admins see the whole desk.
+    const statsScope = isAgent ? { assignedTo: req.user._id } : {};
+
     const [
       total,
       ticketsDocs,
@@ -278,6 +322,8 @@ async function getManageTickets(req, res) {
       resolvedCount,
       closedCount,
       unassignedCount,
+      assignedActiveCount,
+      urgentActiveCount,
     ] = await Promise.all([
       Ticket.countDocuments(query),
       Ticket.find(query)
@@ -285,19 +331,27 @@ async function getManageTickets(req, res) {
         .sort({ updatedAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit),
-      Ticket.countDocuments({}),
-      Ticket.countDocuments({ status: 'open' }),
-      Ticket.countDocuments({ status: 'in_progress' }),
-      Ticket.countDocuments({ status: 'waiting_on_user' }),
-      Ticket.countDocuments({ status: 'resolved' }),
-      Ticket.countDocuments({ status: 'closed' }),
+      Ticket.countDocuments(statsScope),
+      Ticket.countDocuments({ ...statsScope, status: 'open' }),
+      Ticket.countDocuments({ ...statsScope, status: 'in_progress' }),
+      Ticket.countDocuments({ ...statsScope, status: 'waiting_on_user' }),
+      Ticket.countDocuments({ ...statsScope, status: 'resolved' }),
+      Ticket.countDocuments({ ...statsScope, status: 'closed' }),
       Ticket.countDocuments({ assignedTo: null, status: { $in: ACTIVE_STATUSES } }),
+      Ticket.countDocuments({ assignedTo: req.user._id, status: { $in: ACTIVE_STATUSES } }),
+      Ticket.countDocuments({
+        ...statsScope,
+        status: { $in: ACTIVE_STATUSES },
+        priority: { $in: ['high', 'urgent'] },
+      }),
     ]);
+
+    const tickets = ticketsDocs.map((t) => sanitizeTicketForViewer(t, req));
 
     return res.status(200).json({
       status: 'success',
       data: {
-        tickets: ticketsDocs,
+        tickets,
         total,
         page,
         totalPages: Math.ceil(total / limit) || 1,
@@ -309,6 +363,10 @@ async function getManageTickets(req, res) {
           resolved: resolvedCount,
           closed: closedCount,
           unassigned: unassignedCount,
+          assignedToMe: assignedActiveCount,
+          resolvedByMe: resolvedCount + closedCount,
+          urgentActive: urgentActiveCount,
+          scope: isAgent ? 'agent' : 'team',
         },
       },
     });
@@ -322,15 +380,22 @@ async function getManageTickets(req, res) {
 }
 
 /**
- * 3. Admin / Super Admin: Get assignable staff list
+ * 3. Get assignable staff list.
  * GET /api/tickets/staff
+ *
+ * Support agents may only escalate tickets to a Customer Support Manager.
+ * Managers and admins can assign to any active staff member.
  */
 async function getAssignableStaff(req, res) {
   try {
-    const staff = await User.find({
-      isActive: true,
-      roles: { $elemMatch: { $ne: 'customer' } },
-    })
+    const role = getEffectiveActiveRole(req);
+    const isAgent = role === 'customer_support_agent';
+
+    const filter = isAgent
+      ? { isActive: true, roles: 'customer_support_manager' }
+      : { isActive: true, roles: { $elemMatch: { $ne: 'customer' } } };
+
+    const staff = await User.find(filter)
       .select('name email mobile roles')
       .sort({ name: 1 })
       .lean();
@@ -344,6 +409,106 @@ async function getAssignableStaff(req, res) {
     return res.status(500).json({
       status: 'error',
       message: error.message || 'Failed to fetch staff list',
+    });
+  }
+}
+
+/**
+ * 3b. Support desk overview stats for the operations overview page.
+ * GET /api/tickets/overview
+ */
+async function getTicketOverview(req, res) {
+  try {
+    const role = getEffectiveActiveRole(req);
+    const isAgent = role === 'customer_support_agent';
+    const uid = req.user._id;
+    const activeFilter = { status: { $in: ACTIVE_STATUSES } };
+
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    const [
+      totalAll,
+      activeAll,
+      openAll,
+      inProgressAll,
+      waitingAll,
+      resolvedAll,
+      closedAll,
+      unassignedAll,
+      urgentAll,
+      assignedActive,
+      mineOpen,
+      mineInProgress,
+      mineWaiting,
+      mineResolved,
+      mineClosed,
+      mineUrgent,
+      resolvedToday,
+    ] = await Promise.all([
+      Ticket.countDocuments({}),
+      Ticket.countDocuments(activeFilter),
+      Ticket.countDocuments({ status: 'open' }),
+      Ticket.countDocuments({ status: 'in_progress' }),
+      Ticket.countDocuments({ status: 'waiting_on_user' }),
+      Ticket.countDocuments({ status: 'resolved' }),
+      Ticket.countDocuments({ status: 'closed' }),
+      Ticket.countDocuments({ ...activeFilter, assignedTo: null }),
+      Ticket.countDocuments({ ...activeFilter, priority: { $in: ['high', 'urgent'] } }),
+      Ticket.countDocuments({ ...activeFilter, assignedTo: uid }),
+      Ticket.countDocuments({ assignedTo: uid, status: 'open' }),
+      Ticket.countDocuments({ assignedTo: uid, status: 'in_progress' }),
+      Ticket.countDocuments({ assignedTo: uid, status: 'waiting_on_user' }),
+      Ticket.countDocuments({ assignedTo: uid, status: 'resolved' }),
+      Ticket.countDocuments({ assignedTo: uid, status: 'closed' }),
+      Ticket.countDocuments({ ...activeFilter, assignedTo: uid, priority: { $in: ['high', 'urgent'] } }),
+      Ticket.countDocuments({
+        assignedTo: uid,
+        status: { $in: OLD_STATUSES },
+        resolvedAt: { $gte: startOfToday },
+      }),
+    ]);
+
+    const recentFilter = isAgent
+      ? { assignedTo: uid, ...activeFilter }
+      : { ...activeFilter, assignedTo: null };
+    const recentDocs = await Ticket.find(recentFilter)
+      .populate(POPULATE_SPEC)
+      .sort({ updatedAt: -1 })
+      .limit(5);
+    const recent = recentDocs.map((t) => sanitizeTicketForViewer(t, req));
+
+    return res.status(200).json({
+      status: 'success',
+      data: {
+        scope: isAgent ? 'agent' : 'team',
+        stats: {
+          totalAll,
+          active: activeAll,
+          open: openAll,
+          inProgress: inProgressAll,
+          waitingOnUser: waitingAll,
+          resolved: resolvedAll,
+          closed: closedAll,
+          unassigned: unassignedAll,
+          urgentActive: urgentAll,
+          // Personal queue
+          assignedActive,
+          assignedOpen: mineOpen,
+          assignedInProgress: mineInProgress,
+          assignedWaiting: mineWaiting,
+          resolvedByMe: mineResolved + mineClosed,
+          resolvedToday,
+          assignedUrgent: mineUrgent,
+        },
+        recent,
+      },
+    });
+  } catch (error) {
+    console.error('[Get Ticket Overview Error]:', error);
+    return res.status(500).json({
+      status: 'error',
+      message: error.message || 'Failed to load support overview',
     });
   }
 }
@@ -388,7 +553,7 @@ async function createTicket(req, res) {
     const populated = await Ticket.findById(created._id).populate(POPULATE_SPEC);
 
     try {
-      await notifyAdmins({
+      await notifySupportTeam({
         actorId: req.user._id,
         type: 'ticket_created',
         title: `New Support Ticket ${ticketNumber}`,
@@ -482,7 +647,7 @@ async function addTicketComment(req, res) {
     }
 
     const isStaffViewer =
-      isAdminPortalUser(req) ||
+      isPortalStaff(req) ||
       (ticket.assignedTo && String(ticket.assignedTo) === String(req.user._id));
     const isInternal =
       isStaffViewer && (req.body.isInternal === true || req.body.isInternal === 'true');
@@ -579,7 +744,7 @@ async function updateTicketStatus(req, res) {
     }
 
     const isStaffManager =
-      isAdminPortalUser(req) ||
+      isPortalStaff(req) ||
       (ticket.assignedTo && String(ticket.assignedTo) === String(req.user._id));
 
     // Ticket creators (non-staff) may only close or reopen their own ticket
@@ -668,15 +833,51 @@ async function updateTicketStatus(req, res) {
  */
 async function assignTicket(req, res) {
   try {
+    const role = getEffectiveActiveRole(req);
+    const isAgent = role === 'customer_support_agent';
+    const canAssignAny = isAdminPortalUser(req) || role === 'customer_support_manager';
+
+    if (!isAgent && !canAssignAny) {
+      return res.status(403).json({
+        status: 'fail',
+        message: 'Access denied: You cannot assign tickets',
+      });
+    }
+
     const ticket = await Ticket.findById(req.params.id).populate('assignedTo', 'name email');
     if (!ticket) {
       return res.status(404).json({ status: 'fail', message: 'Ticket not found' });
     }
 
     const assignedToId = req.body.assignedTo ? String(req.body.assignedTo).trim() : '';
+    const escalationNote = String(req.body.note || '').trim();
     const prevAssigneeId = ticket.assignedTo?._id || ticket.assignedTo || null;
     const prevAssigneeName = ticket.assignedTo?.name || '';
     let assigneeObj = null;
+
+    if (isAgent) {
+      const isAssignedToMe =
+        ticket.assignedTo &&
+        String(ticket.assignedTo._id || ticket.assignedTo) === String(req.user._id);
+      if (!isAssignedToMe) {
+        return res.status(403).json({
+          status: 'fail',
+          message: 'Access denied: You can only reassign tickets assigned to you',
+        });
+      }
+      if (!assignedToId) {
+        return res.status(400).json({
+          status: 'fail',
+          message: 'Support agents cannot unassign tickets',
+        });
+      }
+      if (!escalationNote) {
+        return res.status(400).json({
+          status: 'fail',
+          message: 'An escalation note is required when assigning the ticket to a manager',
+        });
+      }
+    }
 
     if (!assignedToId) {
       ticket.assignedTo = null;
@@ -684,7 +885,7 @@ async function assignTicket(req, res) {
       ticket.assignedAt = new Date();
       ticket.comments.push({
         author: req.user._id,
-        authorRole: getEffectiveActiveRole(req),
+        authorRole: role,
         message: prevAssigneeName
           ? `Ticket unassigned (previously assigned to ${prevAssigneeName})`
           : 'Ticket unassigned',
@@ -704,6 +905,13 @@ async function assignTicket(req, res) {
         });
       }
 
+      if (isAgent && !(assignee.roles || []).includes('customer_support_manager')) {
+        return res.status(400).json({
+          status: 'fail',
+          message: 'Support agents can only assign tickets to a Customer Support Manager',
+        });
+      }
+
       assigneeObj = assignee;
       const wasAssigned = Boolean(ticket.assignedTo);
       ticket.assignedTo = assignee._id;
@@ -715,11 +923,14 @@ async function assignTicket(req, res) {
 
       ticket.comments.push({
         author: req.user._id,
-        authorRole: getEffectiveActiveRole(req),
-        message: wasAssigned
-          ? `Ticket reassigned from ${prevAssigneeName || 'previous agent'} to ${assignee.name}`
-          : `Ticket assigned to ${assignee.name}`,
-        isInternal: false,
+        authorRole: role,
+        message: isAgent
+          ? `Escalated to ${assignee.name}${escalationNote ? `: ${escalationNote}` : ''}`
+          : wasAssigned
+            ? `Ticket reassigned from ${prevAssigneeName || 'previous agent'} to ${assignee.name}`
+            : `Ticket assigned to ${assignee.name}`,
+        // Agent escalations are internal staff messages, not customer-visible updates.
+        isInternal: isAgent,
         isSystemEvent: true,
         photos: [],
       });
@@ -734,8 +945,10 @@ async function assignTicket(req, res) {
           recipients: [assigneeObj._id],
           actorId: req.user._id,
           type: 'ticket_assigned',
-          title: `Ticket ${ticket.ticketNumber} Assigned to You`,
-          message: `${req.user.name || 'Admin'} assigned "${ticket.subject}" to you.`,
+          title: `Ticket ${ticket.ticketNumber} ${isAgent ? 'Escalated to You' : 'Assigned to You'}`,
+          message: isAgent
+            ? `${req.user.name || 'Support Agent'} escalated "${ticket.subject}" to you: ${escalationNote}`
+            : `${req.user.name || 'Admin'} assigned "${ticket.subject}" to you.`,
           entityType: 'ticket',
           entityId: ticket._id,
           actionUrl: `/dashboard#support_tickets:${ticket._id}`,
@@ -746,7 +959,7 @@ async function assignTicket(req, res) {
           },
         });
 
-        if (String(ticket.createdBy) !== String(assigneeObj._id)) {
+        if (!isAgent && String(ticket.createdBy) !== String(assigneeObj._id)) {
           await sendNotification({
             recipients: [ticket.createdBy],
             actorId: req.user._id,
@@ -787,7 +1000,7 @@ async function assignTicket(req, res) {
     return res.status(200).json({
       status: 'success',
       message: assignedToId ? 'Ticket assigned successfully' : 'Ticket unassigned',
-      data: { ticket: populated },
+      data: { ticket: sanitizeTicketForViewer(populated, req) },
     });
   } catch (error) {
     console.error('[Assign Ticket Error]:', error);
@@ -869,7 +1082,7 @@ async function viewTicketPhoto(req, res) {
     }
 
     const isStaffViewer =
-      isAdminPortalUser(req) ||
+      isPortalStaff(req) ||
       (ticket.assignedTo && String(ticket.assignedTo) === String(req.user._id));
 
     if (!foundPhoto || (isInternalPhoto && !isStaffViewer)) {
@@ -896,6 +1109,7 @@ module.exports = {
   getMyTickets,
   getManageTickets,
   getAssignableStaff,
+  getTicketOverview,
   createTicket,
   getTicketById,
   addTicketComment,

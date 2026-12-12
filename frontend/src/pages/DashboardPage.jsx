@@ -285,13 +285,13 @@ const MENU_SCHEMA = [
   {
     category: 'Catalog',
     id: 'catalog',
-    roles: ['super_admin', 'admin', 'spm', 'dpm', 'customer_support_manager', 'seller'],
+    roles: ['super_admin', 'admin', 'spm', 'dpm', 'customer_support_manager', 'customer_support_agent', 'seller'],
     items: [
       {
         id: 'products',
         label: 'Products',
         icon: Package,
-        roles: ['super_admin', 'admin', 'spm', 'dpm', 'customer_support_manager', 'seller'],
+        roles: ['super_admin', 'admin', 'spm', 'dpm', 'customer_support_manager', 'customer_support_agent', 'seller'],
         breadcrumb: ['Dashboard', 'Catalog', 'Products'],
       },
       {
@@ -305,14 +305,14 @@ const MENU_SCHEMA = [
         id: 'orders',
         label: 'Orders',
         icon: ShoppingBag,
-        roles: ['super_admin', 'admin', 'customer_support_manager', 'spm', 'dpm', 'franchise', 'seller'],
+        roles: ['super_admin', 'admin', 'customer_support_manager', 'customer_support_agent', 'spm', 'dpm', 'franchise', 'seller'],
         breadcrumb: ['Dashboard', 'Catalog', 'Orders'],
       },
       {
         id: 'returns',
         label: 'Returns',
         icon: RotateCcw,
-        roles: ['super_admin', 'admin', 'customer_support_manager', 'spm', 'dpm', 'franchise', 'seller'],
+        roles: ['super_admin', 'admin', 'customer_support_manager', 'customer_support_agent', 'spm', 'dpm', 'franchise', 'seller'],
         breadcrumb: ['Dashboard', 'Catalog', 'Returns'],
       },
       {
@@ -505,7 +505,7 @@ const MENU_SCHEMA = [
         id: 'manage_tickets',
         label: 'Manage Tickets',
         icon: UserCog,
-        roles: ['super_admin', 'admin'],
+        roles: ['super_admin', 'admin', 'customer_support_manager', 'customer_support_agent'],
         breadcrumb: ['Dashboard', 'Support', 'Manage Tickets'],
       },
     ],
@@ -857,7 +857,7 @@ export default function DashboardPage({
     setSelectedHubId(null);
     setSelectedRoleContent(null);
     setSelectedShippingModeId(null);
-    const canManageTickets = activeRole === 'super_admin' || activeRole === 'admin';
+    const canManageTickets = canAccessMenu('manage_tickets', activeRole);
     if (dashboardTarget.menuId === 'manage_tickets' && !canManageTickets) {
       setActiveMenuId('support_tickets');
     } else {
@@ -924,6 +924,9 @@ export default function DashboardPage({
     badge: 'Portal',
   };
   const RoleIcon = currentRoleConfig.icon;
+
+  // Support agents are strictly read-only across the dashboard.
+  const isReadOnlySupport = activeRole === 'customer_support_agent';
 
   // RBAC Menu Filtering:
   // Strict Zero-Trust UI: Evaluates which menu items are authorized for the activeRole.
@@ -1508,17 +1511,19 @@ export default function DashboardPage({
             {/* Top Toolbar: Add User Button & Filters */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center space-x-2">
-                <button
-                  onClick={() => {
-                    setUserToEdit(null);
-                    setUserModalOpen(true);
-                  }}
-                  type="button"
-                  className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-all shadow-md shadow-sky-600/20 active:scale-[0.98]"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  <span>Add User</span>
-                </button>
+                {!isReadOnlySupport && (
+                  <button
+                    onClick={() => {
+                      setUserToEdit(null);
+                      setUserModalOpen(true);
+                    }}
+                    type="button"
+                    className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-all shadow-md shadow-sky-600/20 active:scale-[0.98]"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>Add User</span>
+                  </button>
+                )}
 
                 <button
                   onClick={fetchUsers}
@@ -1650,6 +1655,8 @@ export default function DashboardPage({
                                     <Eye className="w-3.5 h-3.5 text-sky-500" />
                                     <span>View Details</span>
                                   </button>
+                                  {!isReadOnlySupport && (
+                                    <>
                                   <button
                                     onClick={() => {
                                       setUserToEdit(u);
@@ -1672,6 +1679,8 @@ export default function DashboardPage({
                                     <ShieldCheck className="w-3.5 h-3.5 text-indigo-500" />
                                     <span>Manage Roles</span>
                                   </button>
+                                    </>
+                                  )}
                                   {canChangeUserPassword && (
                                     <button
                                       onClick={() => {
@@ -2024,6 +2033,8 @@ export default function DashboardPage({
                                         <span>View Details</span>
                                       </button>
 
+                                      {!isReadOnlySupport && (
+                                        <>
                                       <button
                                         onClick={() => {
                                           setUserToEdit(u);
@@ -2047,6 +2058,8 @@ export default function DashboardPage({
                                         <ShieldCheck className="w-3.5 h-3.5 text-indigo-500" />
                                         <span>Manage Roles</span>
                                       </button>
+                                        </>
+                                      )}
 
                                       {canChangeUserPassword && (
                                         <button
@@ -2914,6 +2927,10 @@ export default function DashboardPage({
               setActiveMenuId('payments_to_pay');
               onNavigate?.('dashboard/payments_to_pay', true);
             }}
+            onNavigateToManageTickets={() => {
+              setActiveMenuId('manage_tickets');
+              onNavigate?.('dashboard/manage_tickets', true);
+            }}
           />
         )}
 
@@ -3561,7 +3578,9 @@ export default function DashboardPage({
         {!selectedUserId &&
           !selectedRoleContent &&
           activeMenuId === 'manage_tickets' &&
-          hasRolePermission(['super_admin', 'admin']) && <ManageTicketsPage />}
+          hasRolePermission(['super_admin', 'admin', 'customer_support_manager', 'customer_support_agent']) && (
+            <ManageTicketsPage />
+          )}
 
         {/* ======================================================== */}
         {/* CONTENT VIEW: GOVERNANCE & REGIONAL - REGIONAL HUBS      */}

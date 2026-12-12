@@ -15,8 +15,13 @@ import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 import RowActionsMenu from '../components/RowActionsMenu';
 import { setPageMeta } from '../utils/seo';
+import { useAuth } from '../atoms/authAtom';
 
 export default function AdminReturnsPage({ onOpenReturn }) {
+  const { activeRole } = useAuth();
+  // Support agents can browse returns & refund status read-only.
+  const isReadOnly = activeRole === 'customer_support_agent';
+
   useEffect(() => {
     setPageMeta({
       title: 'Bazardoot - Returns Management',
@@ -165,7 +170,7 @@ export default function AdminReturnsPage({ onOpenReturn }) {
                       onClick: () => onOpenReturn?.(ret._id),
                     },
                   ];
-                  if (ret.status === 'requested') {
+                  if (!isReadOnly && ret.status === 'requested') {
                     rowActions.push({
                       label: 'Approve',
                       icon: CheckCircle2,

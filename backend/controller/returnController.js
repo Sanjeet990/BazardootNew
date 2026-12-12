@@ -17,6 +17,9 @@ const RETURN_MANAGER_ROLES = [
   'seller',
 ];
 
+// Support agents may browse/search returns & refund status read-only.
+const RETURN_READ_ROLES = [...RETURN_MANAGER_ROLES, 'customer_support_agent'];
+
 function getEffectiveRole(req) {
   const roles = Array.isArray(req.user?.roles) ? req.user.roles : [];
   const requested = String(req.headers['x-active-role'] || '').trim();
@@ -41,7 +44,7 @@ function generateReturnNumber() {
 
 async function buildReturnAccessFilter(req) {
   const role = getEffectiveRole(req);
-  if (['super_admin', 'admin', 'customer_support_manager'].includes(role)) {
+  if (['super_admin', 'admin', 'customer_support_manager', 'customer_support_agent'].includes(role)) {
     return {};
   }
   if (role === 'seller') {
@@ -96,7 +99,7 @@ async function canAccessReturn(req, ret) {
   if (String(ret.userId?._id || ret.userId) === String(req.user._id) && role === 'customer') {
     return true;
   }
-  if (['super_admin', 'admin', 'customer_support_manager'].includes(role)) return true;
+  if (['super_admin', 'admin', 'customer_support_manager', 'customer_support_agent'].includes(role)) return true;
   const retSellerId = String(ret.sellerId?._id || ret.sellerId || '');
   if (role === 'seller') return retSellerId === String(req.user._id);
   if (role === 'spm') {
@@ -347,7 +350,7 @@ exports.getMyReturns = async (req, res) => {
 exports.getReturns = async (req, res) => {
   try {
     const role = getEffectiveRole(req);
-    if (!RETURN_MANAGER_ROLES.includes(role)) {
+    if (!RETURN_READ_ROLES.includes(role)) {
       return res.status(403).json({ status: 'error', message: 'Forbidden.' });
     }
 

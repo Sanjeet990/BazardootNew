@@ -20,11 +20,18 @@ import {
   Bike,
   PlayCircle,
   Clock,
+  Ticket,
+  Inbox,
+  MessageSquare,
+  AlertTriangle,
+  ArrowRight,
+  UserCheck,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 import { setPageMeta } from '../utils/seo';
 import { useAuth } from '../atoms/authAtom';
+import { TICKET_STATUS_META, TICKET_PRIORITY_META } from '../components/TicketModals';
 
 const RANGE_OPTIONS = [
   { value: 'this_month', label: 'This Month' },
@@ -46,10 +53,12 @@ function startOfMonthISO() {
   return new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
 }
 
-export default function OperationsOverviewPage({ onNavigateToPay }) {
+export default function OperationsOverviewPage({ onNavigateToPay, onNavigateToManageTickets }) {
   const { activeRole } = useAuth();
   const isAdmin = ['super_admin', 'admin'].includes(activeRole);
-  const isSupport = activeRole === 'customer_support_manager';
+  const isSupportManager = activeRole === 'customer_support_manager';
+  const isSupportAgent = activeRole === 'customer_support_agent';
+  const isSupport = isSupportManager || isSupportAgent;
 
   useEffect(() => {
     setPageMeta({
@@ -67,7 +76,32 @@ export default function OperationsOverviewPage({ onNavigateToPay }) {
   const [exporting, setExporting] = useState(false);
   const [runningSweep, setRunningSweep] = useState(false);
 
+  // Support desk ticket overview (agents & support managers)
+  const [ticketData, setTicketData] = useState(null);
+  const [ticketLoading, setTicketLoading] = useState(false);
+
+  const fetchTicketOverview = useCallback(async () => {
+    setTicketLoading(true);
+    try {
+      const res = await apiClient.get('/api/tickets/overview');
+      setTicketData(res.data?.data || null);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to load support ticket overview.');
+    } finally {
+      setTicketLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isSupport) fetchTicketOverview();
+  }, [isSupport, fetchTicketOverview]);
+
   const fetchOverview = useCallback(async () => {
+    // Support agents do not have payout-desk access; their overview is ticket-only.
+    if (isSupportAgent) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const res = await apiClient.get('/api/payouts/overview', {
@@ -83,7 +117,7 @@ export default function OperationsOverviewPage({ onNavigateToPay }) {
     } finally {
       setLoading(false);
     }
-  }, [range, dateFrom, dateTo]);
+  }, [range, dateFrom, dateTo, isSupportAgent]);
 
   useEffect(() => {
     fetchOverview();
@@ -257,6 +291,228 @@ export default function OperationsOverviewPage({ onNavigateToPay }) {
     });
   }
 
+  // ---- Support desk ticket KPIs -------------------------------------------
+  const ticketStats = ticketData?.stats || {};
+  const recentTickets = ticketData?.recent || [];
+
+  const agentTicketKpis = [
+    {
+      label: 'My Active Tickets',
+      value: ticketStats.assignedActive || 0,
+      icon: Inbox,
+      tone: 'text-sky-500',
+      hint: `${ticketStats.assignedOpen || 0} open • ${ticketStats.assignedInProgress || 0} in progress`,
+    },
+    {
+      label: 'In Progress',
+      value: ticketStats.assignedInProgress || 0,
+      icon: Clock,
+      tone: 'text-indigo-500',
+      hint: 'Assigned to you',
+    },
+    {
+      label: 'Waiting on User',
+      value: ticketStats.assignedWaiting || 0,
+      icon: MessageSquare,
+      tone: 'text-amber-500',
+      hint: 'Awaiting customer reply',
+    },
+    {
+      label: 'Resolved by Me',
+      value: ticketStats.resolvedByMe || 0,
+      icon: CheckCircle2,
+      tone: 'text-emerald-500',
+      hint: `${ticketStats.resolvedToday || 0} resolved today`,
+    },
+    {
+      label: 'Urgent Assigned',
+      value: ticketStats.assignedUrgent || 0,
+      icon: AlertTriangle,
+      tone: 'text-rose-500',
+      hint: 'High / urgent priority',
+    },
+    {
+      label: 'Unassigned Queue',
+      value: ticketStats.unassigned || 0,
+      icon: Ticket,
+      tone: 'text-orange-500',
+      hint: 'Active tickets awaiting an agent',
+    },
+    {
+      label: 'All Active Tickets',
+      value: ticketStats.active || 0,
+      icon: UserCheck,
+      tone: 'text-violet-500',
+      hint: `${ticketStats.inProgress || 0} in progress desk-wide`,
+    },
+    {
+      label: 'Total Tickets',
+      value: ticketStats.totalAll || 0,
+      icon: Ticket,
+      tone: 'text-slate-500',
+      hint: `${ticketStats.closed || 0} closed all-time`,
+    },
+  ];
+
+  const managerTicketKpis = [
+    { label: 'Assigned to Me', value: ticketStats.assignedActive || 0, icon: Inbox, tone: 'text-sky-500' },
+    { label: 'Unassigned Queue', value: ticketStats.unassigned || 0, icon: Ticket, tone: 'text-orange-500' },
+    { label: 'Urgent Active', value: ticketStats.urgentActive || 0, icon: AlertTriangle, tone: 'text-rose-500' },
+    { label: 'In Progress', value: ticketStats.inProgress || 0, icon: Clock, tone: 'text-indigo-500' },
+    { label: 'Waiting on User', value: ticketStats.waitingOnUser || 0, icon: MessageSquare, tone: 'text-amber-500' },
+    { label: 'Resolved / Closed', value: (ticketStats.resolved || 0) + (ticketStats.closed || 0), icon: CheckCircle2, tone: 'text-emerald-500' },
+  ];
+
+  if (isSupportAgent) {
+    return (
+      <div className="flex-1 flex flex-col space-y-4 min-w-0">
+        {/* Header */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center space-x-2.5">
+            <div className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400">
+              <LayoutDashboard className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+                Support Operations Overview
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Your assigned tickets, resolution progress and the live unassigned queue.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={fetchTicketOverview}
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300"
+              title="Refresh"
+            >
+              <RefreshCw className={`w-4 h-4 ${ticketLoading ? 'animate-spin' : ''}`} />
+            </button>
+            {onNavigateToManageTickets && (
+              <button
+                type="button"
+                onClick={onNavigateToManageTickets}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold"
+              >
+                <Ticket className="w-3.5 h-3.5" />
+                Manage My Tickets
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Ticket KPI cards */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+          {agentTicketKpis.map((card) => {
+            const Icon = card.icon;
+            return (
+              <div
+                key={card.label}
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-1 shadow-sm"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    {card.label}
+                  </span>
+                  <Icon className={`w-4 h-4 ${card.tone}`} />
+                </div>
+                <div className="text-xl font-extrabold text-slate-900 dark:text-white">
+                  {ticketLoading && !ticketData ? '—' : card.value}
+                </div>
+                <div className="text-[11px] text-slate-400">{card.hint}</div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+          {/* Recent assigned tickets */}
+          <div className="xl:col-span-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                <Inbox className="w-4 h-4 text-sky-500" />
+                My Recent Tickets
+              </h3>
+              {onNavigateToManageTickets && (
+                <button
+                  type="button"
+                  onClick={onNavigateToManageTickets}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline"
+                >
+                  View all <ArrowRight className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            {recentTickets.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400 py-8 text-center">
+                {ticketLoading ? 'Loading your tickets...' : 'No active tickets assigned to you right now.'}
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {recentTickets.map((t) => {
+                  const statusMeta = TICKET_STATUS_META[t.status] || TICKET_STATUS_META.open;
+                  const priorityMeta = TICKET_PRIORITY_META[t.priority] || TICKET_PRIORITY_META.medium;
+                  return (
+                    <div key={t._id} className="py-2.5 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="font-mono text-[11px] font-bold text-sky-600 dark:text-sky-400">
+                          {t.ticketNumber}
+                        </span>
+                        <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{t.subject}</p>
+                        <p className="text-[11px] text-slate-400 truncate">
+                          {t.createdBy?.name || 'User'} • {new Date(t.updatedAt).toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${statusMeta.badgeClass}`}>
+                          {statusMeta.label}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${priorityMeta.badgeClass}`}>
+                          {priorityMeta.label}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Queue snapshot */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-2">
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+              <UserCheck className="w-4 h-4 text-violet-500" />
+              Desk Snapshot
+            </h3>
+            {[
+              ['Unassigned active', ticketStats.unassigned || 0],
+              ['Urgent active (desk)', ticketStats.urgentActive || 0],
+              ['In progress (desk)', ticketStats.inProgress || 0],
+              ['Waiting on user (desk)', ticketStats.waitingOnUser || 0],
+              ['Resolved (desk)', ticketStats.resolved || 0],
+              ['Closed (desk)', ticketStats.closed || 0],
+            ].map(([label, value]) => (
+              <div
+                key={label}
+                className="flex items-center justify-between text-xs py-1 border-b border-slate-100 dark:border-slate-800 last:border-0"
+              >
+                <span className="text-slate-500 dark:text-slate-400">{label}</span>
+                <span className="font-bold text-slate-900 dark:text-white">{value}</span>
+              </div>
+            ))}
+            <p className="text-[11px] text-slate-400 pt-1">
+              Unassigned tickets are picked up by admins and support managers from the desk queue.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex-1 flex flex-col space-y-4 min-w-0">
       {/* Header */}
@@ -321,6 +577,46 @@ export default function OperationsOverviewPage({ onNavigateToPay }) {
           </button>
         </div>
       </div>
+
+      {/* Support desk ticket snapshot (support manager) */}
+      {isSupportManager && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+              <Ticket className="w-4 h-4 text-sky-500" />
+              Support Desk
+            </h3>
+            {onNavigateToManageTickets && (
+              <button
+                type="button"
+                onClick={onNavigateToManageTickets}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline"
+              >
+                Open Queue <ArrowRight className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            {managerTicketKpis.map((card) => {
+              const Icon = card.icon;
+              return (
+                <div
+                  key={card.label}
+                  className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 px-3 py-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      {card.label}
+                    </span>
+                    <Icon className={`w-3.5 h-3.5 ${card.tone}`} />
+                  </div>
+                  <div className="text-lg font-extrabold text-slate-900 dark:text-white">{card.value}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Range label + actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">

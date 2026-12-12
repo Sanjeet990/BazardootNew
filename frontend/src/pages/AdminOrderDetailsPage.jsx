@@ -28,6 +28,8 @@ import { printOrderInvoice, printPackingLabel } from '../utils/orderPrint';
 export default function AdminOrderDetailsPage({ orderId, onBack }) {
   const { user, activeRole } = useAuth();
   const role = activeRole || (user?.roles?.includes('super_admin') ? 'super_admin' : user?.roles?.[0]) || '';
+  // Support agents can inspect orders read-only.
+  const isReadOnly = role === 'customer_support_agent';
   const isSeller = role === 'seller';
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -217,7 +219,7 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
             <QrCode className="w-3.5 h-3.5" />
             <span>Print Label (QR)</span>
           </button>
-          {order.orderStatus === 'placed' && !(isSeller && order.orderStatus === 'shipped') && (
+          {!isReadOnly && order.orderStatus === 'placed' && !(isSeller && order.orderStatus === 'shipped') && (
             <button
               type="button"
               disabled={saving}
@@ -228,7 +230,8 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
               <span>Approve</span>
             </button>
           )}
-          {!['rejected', 'delivered', 'cancelled', 'failed'].includes(order.orderStatus) &&
+          {!isReadOnly &&
+            !['rejected', 'delivered', 'cancelled', 'failed'].includes(order.orderStatus) &&
             !(isSeller && order.orderStatus === 'shipped') && (
             <button
               type="button"
@@ -393,6 +396,7 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
         {/* Right: Update Status, Delivery Address, Seller, Payment */}
         <div className="lg:col-span-4 space-y-5">
           {/* Update Order Status */}
+          {!isReadOnly && (
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-800 pb-2">
               Update Order Status
@@ -516,6 +520,7 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
               <span>{saving ? 'Updating...' : 'Save Status Update'}</span>
             </button>
           </div>
+          )}
 
           {/* Payout Release (Admin) */}
           {canManagePayoutRelease && (

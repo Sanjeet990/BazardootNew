@@ -80,6 +80,13 @@ export const ROLE_CONFIG = {
     color: 'from-sky-600 to-blue-600',
     badge: 'Level 65',
   },
+  customer_support_agent: {
+    label: 'Support Agent',
+    desc: 'Ticket triage, customer replies and escalation to support managers',
+    icon: Headphones,
+    color: 'from-cyan-600 to-sky-600',
+    badge: 'Level 45',
+  },
   warehouse_manager: {
     label: 'Warehouse Manager',
     desc: 'Inventory intake, dispatch management and stock reconciliation',

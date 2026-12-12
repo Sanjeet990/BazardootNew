@@ -23,6 +23,8 @@ export default function AdminOrdersPage({ onOpenOrder }) {
   const { user, activeRole } = useAuth();
   const role = activeRole || (user?.roles?.includes('super_admin') ? 'super_admin' : user?.roles?.[0]) || '';
   const isSeller = role === 'seller';
+  // Support agents can browse orders read-only.
+  const isReadOnly = role === 'customer_support_agent';
   useEffect(() => {
     setPageMeta({
       title: 'Bazardoot - Orders Management',
@@ -216,7 +218,7 @@ export default function AdminOrdersPage({ onOpenOrder }) {
                     },
                   ];
 
-                  if (ord.orderStatus === 'placed') {
+                  if (!isReadOnly && ord.orderStatus === 'placed') {
                     rowActions.push({
                       label: 'Approve',
                       icon: CheckCircle2,
@@ -228,7 +230,7 @@ export default function AdminOrdersPage({ onOpenOrder }) {
                     });
                   }
 
-                  if (!['rejected', 'delivered', 'cancelled', 'failed'].includes(ord.orderStatus)) {
+                  if (!isReadOnly && !['rejected', 'delivered', 'cancelled', 'failed'].includes(ord.orderStatus)) {
                     const sellerShippedLock = isSeller && ord.orderStatus === 'shipped';
                     if (!sellerShippedLock) {
                       rowActions.push({

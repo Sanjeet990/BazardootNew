@@ -34,6 +34,9 @@ const ORDER_MANAGER_ROLES = [
   'seller',
 ];
 
+// Support agents may browse/search orders read-only (no status updates).
+const ORDER_READ_ROLES = [...ORDER_MANAGER_ROLES, 'customer_support_agent'];
+
 function getEffectiveRole(req) {
   const roles = Array.isArray(req.user?.roles) ? req.user.roles : [];
   const requested = String(req.headers['x-active-role'] || '').trim();
@@ -74,7 +77,7 @@ async function restoreOrderStock(order) {
 
 async function buildOrderAccessFilter(req) {
   const role = getEffectiveRole(req);
-  if (['super_admin', 'admin', 'customer_support_manager'].includes(role)) {
+  if (['super_admin', 'admin', 'customer_support_manager', 'customer_support_agent'].includes(role)) {
     return {};
   }
   if (role === 'seller') {
@@ -130,7 +133,7 @@ async function canAccessOrder(req, order) {
   if (String(order.userId?._id || order.userId) === String(req.user._id) && role === 'customer') {
     return true;
   }
-  if (['super_admin', 'admin', 'customer_support_manager'].includes(role)) {
+  if (['super_admin', 'admin', 'customer_support_manager', 'customer_support_agent'].includes(role)) {
     return true;
   }
   const orderSellerId = String(order.sellerId?._id || order.sellerId || '');
@@ -1249,7 +1252,7 @@ exports.cancelMyOrder = async (req, res) => {
 exports.getOrders = async (req, res) => {
   try {
     const role = getEffectiveRole(req);
-    if (!ORDER_MANAGER_ROLES.includes(role)) {
+    if (!ORDER_READ_ROLES.includes(role)) {
       return res.status(403).json({ status: 'error', message: 'Forbidden.' });
     }
 

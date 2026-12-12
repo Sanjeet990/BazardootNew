@@ -51,14 +51,18 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
   );
   const isSellerRole = activeRole === 'seller';
   const canApprove = APPROVER_ROLES.includes(activeRole);
+  // Support agents get a strictly read-only product view.
+  const isReadOnly = activeRole === 'customer_support_agent';
 
-  const [isEditing, setIsEditing] = useState(isNew || initialMode === 'edit' || initialMode === 'add');
+  const [isEditing, setIsEditing] = useState(
+    !isReadOnly && (isNew || initialMode === 'edit' || initialMode === 'add')
+  );
   const [currentStep, setCurrentStep] = useState(0);
 
   useEffect(() => {
-    setIsEditing(isNew || initialMode === 'edit' || initialMode === 'add');
+    setIsEditing(!isReadOnly && (isNew || initialMode === 'edit' || initialMode === 'add'));
     setCurrentStep(0);
-  }, [isNew, initialMode, productId]);
+  }, [isNew, initialMode, productId, isReadOnly]);
 
   useEffect(() => {
     setPageMeta({
@@ -1014,7 +1018,7 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
             </button>
           )}
 
-          {!isNew && !isEditing && (
+          {!isNew && !isEditing && !isReadOnly && (
             <button
               type="button"
               onClick={() => setIsEditing(true)}
@@ -1025,7 +1029,7 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
             </button>
           )}
 
-          {!isNew && (
+          {!isNew && !isReadOnly && (
             <button
               type="button"
               onClick={() => setDeleteModalOpen(true)}
