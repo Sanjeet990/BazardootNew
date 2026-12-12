@@ -266,14 +266,46 @@ function MakarSankranti() {
   return (
     <div className="absolute inset-0 overflow-hidden">
       <div className="absolute inset-0 bg-gradient-to-b from-sky-100/55 via-amber-50/25 to-orange-50/35 dark:from-sky-950/45 dark:via-slate-950/60 dark:to-amber-950/25" />
-      {kites.map((k, i) => (
-        <div key={i} className="absolute" style={{ left: `${k.l}%`, top: `${k.t}%`, animation: `kiteFly ${3.2 + rand(i)*1.8}s ease-in-out ${k.d}s infinite alternate` }}>
-          <div style={{ width: 26+rand(i)*10, height: 26+rand(i)*10, background: k.c, transform: 'rotate(45deg)', borderRadius: 4, boxShadow: `0 4px 12px ${k.c}66` }} />
-          <div className="absolute left-1/2 top-[28px] w-px h-20 bg-slate-400/40" style={{ transform: 'translateX(-50%)' }} />
-        </div>
-      ))}
-      {Array.from({ length: 16 }, (_, i) => (<div key={i} className="absolute h-px bg-slate-400/20" style={{ left: `${rand(i+200)*90}%`, top: `${35+rand(i+210)*60}%`, width: 60+rand(i)*120, transform: `rotate(${-25+rand(i)*50}deg)` }} />))}
-      <style>{`@keyframes kiteFly{0%{transform:translate(0,0) rotate(-6deg)}100%{transform:translate(16px,-22px) rotate(9deg)}}`}</style>
+      {kites.map((k, i) => {
+        const dx = 30 + rand(i + 300) * 55;
+        const dy = 25 + rand(i + 320) * 45;
+        const rot = 6 + rand(i + 340) * 10;
+        const dur = 4.5 + rand(i + 360) * 3.5;
+        const delay = rand(i + 380) * 2.5;
+        return (
+          <div
+            key={i}
+            className="absolute"
+            style={{
+              left: `${k.l}%`,
+              top: `${k.t}%`,
+              animation: `kiteFly ${dur}s ease-in-out ${delay}s infinite`,
+              '--dx': `${dx}px`,
+              '--dy': `${-dy}px`,
+              '--dx2': `${-dx * 0.45}px`,
+              '--dy2': `${-dy * 0.6}px`,
+              '--dx3': `${dx * 0.25}px`,
+              '--dy3': `${-dy * 0.3}px`,
+              '--r1': `${-rot}deg`,
+              '--r2': `${rot}deg`,
+              '--r3': `${-(rot * 0.5)}deg`,
+            }}
+          >
+            <div style={{ width: 26 + rand(i) * 10, height: 26 + rand(i) * 10, background: k.c, transform: 'rotate(45deg)', borderRadius: 4, boxShadow: `0 4px 12px ${k.c}66` }} />
+            <div className="absolute left-1/2 top-[28px] w-px h-20 bg-slate-400/40" style={{ transform: 'translateX(-50%)' }} />
+          </div>
+        );
+      })}
+      {Array.from({ length: 16 }, (_, i) => (<div key={i} className="absolute h-px bg-slate-400/20" style={{ left: `${rand(i + 200) * 90}%`, top: `${35 + rand(i + 210) * 60}%`, width: 60 + rand(i) * 120, transform: `rotate(${-25 + rand(i) * 50}deg)` }} />))}
+      <style>{`
+        @keyframes kiteFly {
+          0%   { transform: translate(0px, 0px) rotate(var(--r1)); }
+          20%  { transform: translate(var(--dx2), var(--dy)) rotate(var(--r2)); }
+          45%  { transform: translate(var(--dx), var(--dy2)) rotate(var(--r3)); }
+          70%  { transform: translate(var(--dx3), var(--dy3)) rotate(var(--r2)); }
+          100% { transform: translate(0px, 0px) rotate(var(--r1)); }
+        }
+      `}</style>
     </div>
   );
 }
