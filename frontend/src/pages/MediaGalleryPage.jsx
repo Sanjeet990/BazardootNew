@@ -56,6 +56,7 @@ export default function MediaGalleryPage() {
   const [tagList, setTagList] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const [viewScope, setViewScope] = useState('all'); // 'all' | 'my'
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [sourceFilter, setSourceFilter] = useState('');
@@ -88,6 +89,7 @@ export default function MediaGalleryPage() {
           search,
           source: sourceFilter,
           tag: activeTag,
+          scope: viewScope,
         },
       });
       const data = res.data?.data || {};
@@ -100,7 +102,7 @@ export default function MediaGalleryPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, sourceFilter, activeTag]);
+  }, [page, search, sourceFilter, activeTag, viewScope]);
 
   useEffect(() => {
     if (mode === 'list') fetchGallery();
@@ -215,9 +217,7 @@ export default function MediaGalleryPage() {
             <span>Media Gallery</span>
           </h2>
           <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {canManageAllMedia
-              ? `${summary.total || 0} image${(summary.total || 0) === 1 ? '' : 's'} · ${summary.enhanced || 0} AI enhanced · ${formatBytes(summary.storageBytes)}`
-              : `Your uploads · ${summary.total || 0} image${(summary.total || 0) === 1 ? '' : 's'} · ${summary.enhanced || 0} AI enhanced · ${formatBytes(summary.storageBytes)}`}
+            {viewScope === 'my' ? 'My uploads' : 'All accessible images'} · {summary.total || 0} image{(summary.total || 0) === 1 ? '' : 's'} · {summary.enhanced || 0} AI enhanced · {formatBytes(summary.storageBytes)}
           </p>
         </div>
 
@@ -229,6 +229,30 @@ export default function MediaGalleryPage() {
           <Upload className="w-4 h-4" />
           <span>Upload Images</span>
         </button>
+      </div>
+
+      {/* Scope tabs */}
+      <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 w-fit">
+        {[
+          { id: 'all', label: 'All' },
+          { id: 'my', label: 'My Uploads' },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => {
+              setViewScope(tab.id);
+              setPage(1);
+            }}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+              viewScope === tab.id
+                ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 shadow-sm border border-slate-200 dark:border-slate-700'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       {/* Toolbar */}
@@ -263,7 +287,7 @@ export default function MediaGalleryPage() {
             }}
             className="flex-1 sm:flex-initial bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-300 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 focus:outline-none"
           >
-            <option value="">All images</option>
+            <option value="">All types</option>
             <option value="upload">Uploads</option>
             <option value="ai">AI generated</option>
           </select>
@@ -408,24 +432,34 @@ export default function MediaGalleryPage() {
                     <RowActionsMenu
                       actions={[
                         { label: 'View', icon: Eye, onClick: () => openViewer(asset) },
-                        { label: 'Edit tags', icon: Pencil, onClick: () => openEdit(asset) },
-                        {
-                          label: 'Enhance with AI',
-                          icon: Wand2,
-                          iconClass: 'text-violet-600 dark:text-violet-400',
-                          onClick: () => setEnhanceTarget(asset),
-                        },
+                        ...(asset.canManage === false
+                          ? []
+                          : [{ label: 'Edit tags', icon: Pencil, onClick: () => openEdit(asset) }]),
+                        ...(asset.canManage === false
+                          ? []
+                          : [
+                              {
+                                label: 'Enhance with AI',
+                                icon: Wand2,
+                                iconClass: 'text-violet-600 dark:text-violet-400',
+                                onClick: () => setEnhanceTarget(asset),
+                              },
+                            ]),
                         {
                           label: 'Download',
                           icon: Download,
                           onClick: () => triggerMediaDownload(asset),
                         },
-                        {
-                          label: 'Delete',
-                          icon: Trash2,
-                          danger: true,
-                          onClick: () => setDeleteTarget(asset),
-                        },
+                        ...(asset.canManage === false
+                          ? []
+                          : [
+                              {
+                                label: 'Delete',
+                                icon: Trash2,
+                                danger: true,
+                                onClick: () => setDeleteTarget(asset),
+                              },
+                            ]),
                       ]}
                     />
                   </div>
@@ -503,14 +537,22 @@ export default function MediaGalleryPage() {
         onNext={handleNext}
         hasPrev={viewerIndex > 0}
         hasNext={viewerIndex >= 0 && viewerIndex < items.length - 1}
-        onEdit={() => {
-          const target = viewerAsset;
-          setViewerAsset(null);
-          openEdit(target);
-        }}
-        onDelete={() => setDeleteTarget(viewerAsset)}
-        onEnhance={() => setEnhanceTarget(viewerAsset)}
-        onDownload={() => triggerMediaDownload(viewerAsset)}
+        onEdit={
+          viewerAsset && viewerAsset.canManage !== false
+            ? () => {
+                const target = viewerAsset;
+                setViewerAsset(null);
+                openEdit(target);
+              }
+            : undefined
+        }
+        onDelete={
+          viewerAsset && viewerAsset.canManage !== false ? () => setDeleteTarget(viewerAsset) : undefined
+        }
+        onEnhance={
+          viewerAsset && viewerAsset.canManage !== false ? () => setEnhanceTarget(viewerAsset) : undefined
+        }
+        onDownload={viewerAsset ? () => triggerMediaDownload(viewerAsset) : undefined}
       />
 
       {/* Enhance with AI modal */}

@@ -33,6 +33,8 @@ const RETURN_REASONS = [
 
 function getEligibleReturnItems(order, existingReturns = []) {
   if (!order || order.orderStatus !== 'delivered' || !order.deliveredAt) return [];
+  // Admin released payout early -> return window closed for the customer.
+  if (order.payoutReleasedEarlyAt) return [];
   const deliveredMs = new Date(order.deliveredAt).getTime();
   if (!Number.isFinite(deliveredMs)) return [];
   const nowMs = Date.now();

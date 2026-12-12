@@ -3,6 +3,7 @@ const fs = require('fs');
 const mongoose = require('mongoose');
 const MediaAsset = require('../models/MediaAsset');
 const AIConfig = require('../models/AIConfig');
+const Product = require('../models/Product');
 const { UPLOADS_ROOT } = require('../middleware/uploadMiddleware');
 const { enhanceImage, extensionForMime } = require('../utils/imageAiService');
 
@@ -40,17 +41,33 @@ function canManageAllMedia(req) {
 }
 
 /**
- * A user can access an asset when they manage the whole gallery or when they
- * uploaded the asset themselves.
+ * Manage access: full gallery managers, or the uploader themselves.
+ * Owners (on-behalf sellers) can see but NOT manage.
  */
-function canAccessAsset(req, asset) {
+function canManageAsset(req, asset) {
   if (canManageAllMedia(req)) return true;
   if (!asset?.uploadedBy || !req.user?._id) return false;
   return String(asset.uploadedBy) === String(req.user._id);
 }
 
-function ensureAssetAccess(req, res, asset) {
-  if (!canAccessAsset(req, asset)) {
+/**
+ * Read access: managers/uploader, explicit owner, or seller whose product references the asset.
+ */
+async function canReadAsset(req, asset) {
+  if (canManageAsset(req, asset)) return true;
+  const userId = req.user?._id;
+  if (!userId) return false;
+  if (asset?.ownerId && String(asset.ownerId) === String(userId)) return true;
+  const role = getEffectiveRole(req);
+  if (role === 'seller' && asset?._id) {
+    const refIds = await getSellerReferencedMediaIds(userId);
+    if (refIds.includes(String(asset._id))) return true;
+  }
+  return false;
+}
+
+function ensureManageAccess(req, res, asset) {
+  if (!canManageAsset(req, asset)) {
     res.status(403).json({
       status: 'fail',
       code: 'FORBIDDEN',
@@ -61,9 +78,33 @@ function ensureAssetAccess(req, res, asset) {
   return true;
 }
 
+async function ensureReadAccess(req, res, asset) {
+  const allowed = await canReadAsset(req, asset);
+  if (!allowed) {
+    res.status(403).json({
+      status: 'fail',
+      code: 'FORBIDDEN',
+      message: 'Access denied: You do not have access to this image.',
+    });
+    return false;
+  }
+  return true;
+}
+
 /** Filter fragment that limits a query to the current user's own uploads. */
-function ownerScopeFilter(req) {
-  return canManageAllMedia(req) ? {} : { uploadedBy: req.user?._id || null };
+async function ownerScopeFilter(req) {
+  if (canManageAllMedia(req)) return {};
+  const userId = req.user?._id || null;
+  const ors = [{ uploadedBy: userId }, { ownerId: userId }];
+  const role = getEffectiveRole(req);
+  if (role === 'seller' && userId) {
+    const refIds = await getSellerReferencedMediaIds(userId);
+    const objectIds = refIds
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
+    if (objectIds.length > 0) ors.push({ _id: { $in: objectIds } });
+  }
+  return { $or: ors };
 }
 
 function toAbsolutePath(relativePath) {
@@ -94,9 +135,38 @@ function parseTags(value) {
   return [];
 }
 
-function serializeAsset(asset) {
+function extractMediaId(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  // Matches /api/media/<id>/file, /api/media/<id>/download, or bare object id.
+  const match = raw.match(/\/api\/media\/([a-fA-F0-9]{24})(?:\/|$)/);
+  if (match) return match[1];
+  return mongoose.Types.ObjectId.isValid(raw) ? raw : null;
+}
+
+async function getSellerReferencedMediaIds(userId) {
+  if (!userId) return [];
+  const products = await Product.find({ sellerId: userId })
+    .select('coverImage images variants.images')
+    .lean();
+  const ids = new Set();
+  for (const p of products) {
+    const values = [p.coverImage, ...(Array.isArray(p.images) ? p.images : [])];
+    for (const v of Array.isArray(p.variants) ? p.variants : []) {
+      values.push(...(Array.isArray(v.images) ? v.images : []));
+    }
+    for (const value of values) {
+      const id = extractMediaId(value);
+      if (id) ids.add(id);
+    }
+  }
+  return Array.from(ids);
+}
+
+function serializeAsset(asset, req = null) {
   if (!asset) return null;
   const obj = asset.toObject ? asset.toObject() : asset;
+  const canManage = req ? canManageAsset(req, obj) : true;
   return {
     _id: obj._id,
     originalName: obj.originalName,
@@ -113,6 +183,8 @@ function serializeAsset(asset) {
     uploadedBy: obj.uploadedBy && obj.uploadedBy.name
       ? { _id: obj.uploadedBy._id, name: obj.uploadedBy.name }
       : null,
+    ownerId: obj.ownerId || null,
+    canManage,
     createdAt: obj.createdAt,
     updatedAt: obj.updatedAt,
     url: `/api/media/${obj._id}/file`,
@@ -141,16 +213,35 @@ exports.getMediaAssets = async (req, res) => {
     const source = String(req.query.source || '').trim();
     const enhanced = String(req.query.enhanced || '').trim();
 
-    const filter = { ...ownerScopeFilter(req) };
+    const view = String(req.query.scope || 'all').trim().toLowerCase();
+    const scope = await ownerScopeFilter(req);
+    const filter = { ...scope };
+    // "my" = only assets uploaded by the current user.
+    if (view === 'my' && req.user?._id) {
+      const mine = { uploadedBy: req.user._id };
+      if (filter.$or) {
+        filter.$and = [...(filter.$and || []), { $or: filter.$or }, mine];
+        delete filter.$or;
+      } else {
+        Object.assign(filter, mine);
+      }
+    }
+    const summaryScope = { ...filter }; // scope for totals/cards (includes view, excludes search/tag/source)
     if (search) {
       const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      filter.$or = [{ caption: regex }, { tags: regex }, { originalName: regex }];
+      const searchOr = [{ caption: regex }, { tags: regex }, { originalName: regex }];
+      if (filter.$or) {
+        // Combine scope $or with search $or via $and.
+        filter.$and = [...(filter.$and || []), { $or: filter.$or }, { $or: searchOr }];
+        delete filter.$or;
+      } else {
+        filter.$or = searchOr;
+      }
     }
     if (tag) filter.tags = tag;
     if (source === 'upload' || source === 'ai') filter.source = source;
     if (enhanced === 'true') filter.isAIEnhanced = true;
 
-    const scope = ownerScopeFilter(req);
     const [items, total, enhancedCount, storageAgg, tagAgg, scopeTotal] = await Promise.all([
       MediaAsset.find(filter)
         .populate('uploadedBy', 'name')
@@ -158,22 +249,22 @@ exports.getMediaAssets = async (req, res) => {
         .skip((page - 1) * limit)
         .limit(limit),
       MediaAsset.countDocuments(filter),
-      MediaAsset.countDocuments({ ...scope, isAIEnhanced: true }),
-      MediaAsset.aggregate([{ $match: scope }, { $group: { _id: null, bytes: { $sum: '$size' } } }]),
+      MediaAsset.countDocuments({ ...summaryScope, isAIEnhanced: true }),
+      MediaAsset.aggregate([{ $match: summaryScope }, { $group: { _id: null, bytes: { $sum: '$size' } } }]),
       MediaAsset.aggregate([
-        { $match: scope },
+        { $match: summaryScope },
         { $unwind: '$tags' },
         { $group: { _id: '$tags', count: { $sum: 1 } } },
         { $sort: { count: -1 } },
         { $limit: 40 },
       ]),
-      MediaAsset.countDocuments(scope),
+      MediaAsset.countDocuments(summaryScope),
     ]);
 
     return res.status(200).json({
       status: 'success',
       data: {
-        items: items.map(serializeAsset),
+        items: items.map((asset) => serializeAsset(asset, req)),
         tags: tagAgg.map((t) => ({ tag: t._id, count: t.count })),
         summary: {
           total: scopeTotal,
@@ -231,6 +322,16 @@ exports.uploadMediaAssets = async (req, res) => {
 
     const defaultCaption = String(req.body?.caption || '').trim();
     const defaultTags = parseTags(req.body?.tags);
+    // Admin/manager may upload on behalf of a seller so the seller can see (not manage) the asset.
+    let ownerId = null;
+    const requestedOwnerId = String(req.body?.ownerId || '').trim();
+    if (requestedOwnerId && mongoose.Types.ObjectId.isValid(requestedOwnerId)) {
+      if (canManageAllMedia(req)) {
+        ownerId = requestedOwnerId;
+      } else if (String(req.user?._id) === requestedOwnerId) {
+        ownerId = requestedOwnerId;
+      }
+    }
 
     const created = [];
     for (let index = 0; index < files.length; index += 1) {
@@ -248,10 +349,11 @@ exports.uploadMediaAssets = async (req, res) => {
         caption,
         tags,
         uploadedBy: req.user?._id || null,
+        ownerId,
         source: 'upload',
       });
 
-      created.push(serializeAsset(asset));
+      created.push(serializeAsset(asset, req));
     }
 
     return res.status(201).json({
@@ -282,9 +384,9 @@ exports.getMediaAsset = async (req, res) => {
     if (!asset) {
       return res.status(404).json({ status: 'fail', message: 'Media asset not found.' });
     }
-    if (!ensureAssetAccess(req, res, asset)) return;
+    if (!(await ensureReadAccess(req, res, asset))) return;
 
-    return res.status(200).json({ status: 'success', data: serializeAsset(asset) });
+    return res.status(200).json({ status: 'success', data: serializeAsset(asset, req) });
   } catch (error) {
     console.error('[Get Media Asset Error]:', error);
     return res.status(500).json({ status: 'error', message: 'Failed to load media asset.' });
@@ -305,7 +407,7 @@ exports.updateMediaAsset = async (req, res) => {
     if (!asset) {
       return res.status(404).json({ status: 'fail', message: 'Media asset not found.' });
     }
-    if (!ensureAssetAccess(req, res, asset)) return;
+    if (!ensureManageAccess(req, res, asset)) return;
 
     if (req.body?.caption !== undefined) {
       asset.caption = String(req.body.caption || '').trim().slice(0, 500);
@@ -320,7 +422,7 @@ exports.updateMediaAsset = async (req, res) => {
     return res.status(200).json({
       status: 'success',
       message: 'Media details updated.',
-      data: serializeAsset(populated),
+      data: serializeAsset(populated, req),
     });
   } catch (error) {
     console.error('[Update Media Error]:', error);
@@ -342,7 +444,7 @@ exports.deleteMediaAsset = async (req, res) => {
     if (!asset) {
       return res.status(404).json({ status: 'fail', message: 'Media asset not found.' });
     }
-    if (!ensureAssetAccess(req, res, asset)) return;
+    if (!ensureManageAccess(req, res, asset)) return;
 
     const absPath = toAbsolutePath(asset.filePath);
     if (absPath && fs.existsSync(absPath)) {
@@ -377,11 +479,11 @@ exports.viewMediaFile = async (req, res) => {
       return res.status(400).json({ status: 'fail', message: 'Invalid media id.' });
     }
 
-    const asset = await MediaAsset.findById(req.params.id).select('filePath mimeType uploadedBy');
+    const asset = await MediaAsset.findById(req.params.id).select('filePath mimeType uploadedBy ownerId');
     if (!asset) {
       return res.status(404).json({ status: 'fail', message: 'Media asset not found.' });
     }
-    if (!ensureAssetAccess(req, res, asset)) return;
+    if (!(await ensureReadAccess(req, res, asset))) return;
 
     const absPath = toAbsolutePath(asset.filePath);
     if (!absPath || !fs.existsSync(absPath)) {
@@ -407,11 +509,11 @@ exports.downloadMediaAsset = async (req, res) => {
       return res.status(400).json({ status: 'fail', message: 'Invalid media id.' });
     }
 
-    const asset = await MediaAsset.findById(req.params.id).select('filePath originalName uploadedBy');
+    const asset = await MediaAsset.findById(req.params.id).select('filePath originalName uploadedBy ownerId');
     if (!asset) {
       return res.status(404).json({ status: 'fail', message: 'Media asset not found.' });
     }
-    if (!ensureAssetAccess(req, res, asset)) return;
+    if (!(await ensureReadAccess(req, res, asset))) return;
 
     const absPath = toAbsolutePath(asset.filePath);
     if (!absPath || !fs.existsSync(absPath)) {
@@ -440,7 +542,7 @@ exports.enhanceMediaAsset = async (req, res) => {
     if (!asset) {
       return res.status(404).json({ status: 'fail', message: 'Media asset not found.' });
     }
-    if (!ensureAssetAccess(req, res, asset)) return;
+    if (!ensureManageAccess(req, res, asset)) return;
 
     const query = String(req.body?.query || '').trim();
     if (!query) {
@@ -517,6 +619,7 @@ exports.enhanceMediaAsset = async (req, res) => {
         caption: asset.caption ? `${asset.caption} (AI enhanced)` : 'AI enhanced image',
         tags: [...new Set([...(asset.tags || []), 'ai-enhanced'])],
         uploadedBy: req.user?._id || null,
+        ownerId: asset.ownerId || null,
         source: 'ai',
         isAIEnhanced: true,
         enhancementQuery: query,
@@ -530,7 +633,7 @@ exports.enhanceMediaAsset = async (req, res) => {
         status: 'success',
         mode: 'copy',
         message: 'AI enhanced copy created.',
-        data: serializeAsset(populated),
+        data: serializeAsset(populated, req),
       });
     }
 
@@ -559,7 +662,7 @@ exports.enhanceMediaAsset = async (req, res) => {
       status: 'success',
       mode: 'replace',
       message: 'Image enhanced with AI.',
-      data: serializeAsset(populated),
+      data: serializeAsset(populated, req),
     });
   } catch (error) {
     console.error('[Enhance Media Error]:', error);

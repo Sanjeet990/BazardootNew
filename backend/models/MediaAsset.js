@@ -29,6 +29,9 @@ const MediaAssetSchema = new mongoose.Schema(
     },
 
     uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    // When an admin uploads on behalf of a seller, ownerId links the asset to that seller
+    // so the seller can see (but not manage) it in their gallery.
+    ownerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 
     // 'upload' = original file, 'ai' = AI generated / enhanced copy
     source: { type: String, enum: ['upload', 'ai'], default: 'upload' },
@@ -52,6 +55,7 @@ MediaAssetSchema.index({ source: 1 });
 MediaAssetSchema.index({ isAIEnhanced: 1 });
 // Owner-scoped gallery queries (manager sees all, users only their uploads)
 MediaAssetSchema.index({ uploadedBy: 1, createdAt: -1 });
+MediaAssetSchema.index({ ownerId: 1, createdAt: -1 });
 
 MediaAssetSchema.virtual('url').get(function () {
   return `/api/media/${this._id}/file`;

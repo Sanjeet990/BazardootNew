@@ -75,6 +75,7 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [approvalModalOpen, setApprovalModalOpen] = useState(false);
   const [aiTask, setAiTask] = useState(null);
+  const [hasOrders, setHasOrders] = useState(false);
 
   // Lookup data
   const [sellers, setSellers] = useState([]);
@@ -202,6 +203,7 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
           const p = prodRes.data?.data;
           if (p) {
             setSellerId(p.sellerId?._id || p.sellerId || '');
+            setHasOrders(Boolean(p.hasOrders));
             setIsQuickProduct(Boolean(p.isQuickProduct));
             setIsApproved(Boolean(p.isApproved));
             setApprovalStatus(p.approvalStatus || (p.isApproved ? 'approved' : 'pending'));
@@ -1109,7 +1111,7 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
                 <select
                   value={sellerId}
                   onChange={(e) => setSellerId(e.target.value)}
-                  disabled={!isEditing || isSellerRole}
+                  disabled={!isEditing || isSellerRole || (!isNew && hasOrders)}
                   className={inputCls}
                 >
                   <option value="">Select Seller</option>
@@ -1122,6 +1124,11 @@ export default function ProductFormPage({ productId, initialMode = 'view', onBac
                     </option>
                   ))}
                 </select>
+                {!isNew && hasOrders && (
+                  <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+                    Seller cannot be changed because this product has already received an order.
+                  </p>
+                )}
               </div>
 
               <div>

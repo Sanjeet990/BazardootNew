@@ -143,38 +143,46 @@ export default function MediaViewer({
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onEdit}
-            className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold transition-colors"
-          >
-            <Pencil className="w-3.5 h-3.5" />
-            <span>Edit details</span>
-          </button>
-          <button
-            type="button"
-            onClick={onEnhance}
-            className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 text-[11px] font-semibold transition-colors"
-          >
-            <Wand2 className="w-3.5 h-3.5" />
-            <span>Enhance with AI</span>
-          </button>
-          <button
-            type="button"
-            onClick={onDownload}
-            className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold transition-colors"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Download</span>
-          </button>
-          <button
-            type="button"
-            onClick={onDelete}
-            className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 text-[11px] font-semibold transition-colors sm:ml-auto"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Delete</span>
-          </button>
+          {onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold transition-colors"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>Edit details</span>
+            </button>
+          )}
+          {onEnhance && (
+            <button
+              type="button"
+              onClick={onEnhance}
+              className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 text-[11px] font-semibold transition-colors"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              <span>Enhance with AI</span>
+            </button>
+          )}
+          {onDownload && (
+            <button
+              type="button"
+              onClick={onDownload}
+              className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download</span>
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              onClick={onDelete}
+              className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 text-[11px] font-semibold transition-colors sm:ml-auto"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete</span>
+            </button>
+          )}
         </div>
       </div>
     </div>,

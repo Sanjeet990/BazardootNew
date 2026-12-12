@@ -13,12 +13,16 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { useAuth } from '../atoms/authAtom';
 import apiClient from '../utils/apiClient';
 import RowActionsMenu from '../components/RowActionsMenu';
 import PaymentGatewayLogo from '../components/PaymentGatewayLogo';
 import { setPageMeta } from '../utils/seo';
 
 export default function AdminOrdersPage({ onOpenOrder }) {
+  const { user, activeRole } = useAuth();
+  const role = activeRole || (user?.roles?.includes('super_admin') ? 'super_admin' : user?.roles?.[0]) || '';
+  const isSeller = role === 'seller';
   useEffect(() => {
     setPageMeta({
       title: 'Bazardoot - Orders Management',
@@ -69,6 +73,10 @@ export default function AdminOrdersPage({ onOpenOrder }) {
 
   const handleConfirmStatusAction = async () => {
     if (!actionTarget) return;
+    if (actionTarget.nextStatus !== 'confirmed' && !actionNote.trim()) {
+      toast.error('Please enter a reason.');
+      return;
+    }
     setUpdating(true);
     try {
       const res = await apiClient.patch(`/api/orders/${actionTarget.order._id}/status`, {
@@ -221,15 +229,18 @@ export default function AdminOrdersPage({ onOpenOrder }) {
                   }
 
                   if (!['rejected', 'delivered', 'cancelled', 'failed'].includes(ord.orderStatus)) {
-                    rowActions.push({
-                      label: 'Reject',
-                      icon: XCircle,
-                      danger: true,
-                      onClick: () => {
-                        setActionNote('');
-                        setActionTarget({ order: ord, nextStatus: 'rejected' });
-                      },
-                    });
+                    const sellerShippedLock = isSeller && ord.orderStatus === 'shipped';
+                    if (!sellerShippedLock) {
+                      rowActions.push({
+                        label: 'Reject',
+                        icon: XCircle,
+                        danger: true,
+                        onClick: () => {
+                          setActionNote('');
+                          setActionTarget({ order: ord, nextStatus: 'rejected' });
+                        },
+                      });
+                    }
                   }
 
                   return (
@@ -366,20 +377,23 @@ export default function AdminOrdersPage({ onOpenOrder }) {
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {actionTarget.nextStatus === 'confirmed'
                   ? 'Confirming this order will notify the customer and move it to Confirmed status.'
-                  : 'Rejecting this order will restore product stock and notify the customer.'}
+                  : 'Rejecting this order will restore product stock and notify the customer. A reason is required.'}
               </p>
 
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                  Note to Customer (Optional)
+                  Note to Customer {actionTarget.nextStatus === 'confirmed' ? '(Optional)' : <span className="text-rose-500">* (Required)</span>}
                 </label>
                 <textarea
                   rows={2}
                   value={actionNote}
                   onChange={(e) => setActionNote(e.target.value)}
-                  placeholder="Enter reason or note..."
+                  placeholder={actionTarget.nextStatus === 'confirmed' ? 'Enter note (optional)...' : 'Enter rejection reason (required)...'}
                   className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
                 />
+                {actionTarget.nextStatus !== 'confirmed' && !actionNote.trim() && (
+                  <p className="mt-1 text-[11px] text-rose-500">Reason is required.</p>
+                )}
               </div>
 
               <div className="flex items-center justify-end space-x-2 pt-2">
@@ -392,7 +406,7 @@ export default function AdminOrdersPage({ onOpenOrder }) {
                 </button>
                 <button
                   type="button"
-                  disabled={updating}
+                  disabled={updating || (actionTarget.nextStatus !== 'confirmed' && !actionNote.trim())}
                   onClick={handleConfirmStatusAction}
                   className={`px-5 py-2 rounded-xl text-white text-xs font-bold disabled:opacity-50 ${
                     actionTarget.nextStatus === 'confirmed'

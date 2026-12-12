@@ -5,6 +5,7 @@ const Category = require('../models/Category');
 const GstSlab = require('../models/GstSlab');
 const Offer = require('../models/Offer');
 const Unit = require('../models/Unit');
+const Order = require('../models/Order');
 const { getActiveFranchises, isQuickAvailableForUser } = require('../utils/shippingResolver');
 const { sendNotification } = require('../utils/notificationService');
 
@@ -410,6 +411,23 @@ async function resolveAndValidateReferences(req, body, existingProduct = null) {
     const err = new Error('Please select a valid seller.');
     err.statusCode = 400;
     throw err;
+  }
+
+  // Prevent seller reassignment once any order has been received for this product.
+  // This is enforced for all roles (including Admin / Super Admin / technical support manager).
+  if (existingProduct?._id) {
+    const existingSellerId = String(existingProduct.sellerId?._id || existingProduct.sellerId || '');
+    const nextSellerId = String(targetSellerId || '');
+    if (existingSellerId && nextSellerId && existingSellerId !== nextSellerId) {
+      const hasOrder = await Order.exists({ 'items.productId': existingProduct._id });
+      if (hasOrder) {
+        const err = new Error(
+          'Seller cannot be changed because this product has already received an order.'
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+    }
   }
   const seller = await User.findById(targetSellerId).select('name roles sellerStoreAddress');
   if (!seller || !seller.roles.includes('seller')) {
@@ -1090,9 +1108,13 @@ exports.getProductById = async (req, res) => {
       return res.status(403).json({ status: 'error', message: 'You do not have permission to view this product.' });
     }
 
+    const hasOrders = Boolean(await Order.exists({ 'items.productId': product._id }));
+    const payload = product.toObject ? product.toObject() : product;
+    payload.hasOrders = hasOrders;
+
     return res.status(200).json({
       status: 'success',
-      data: product,
+      data: payload,
     });
   } catch (error) {
     console.error('getProductById Error:', error);
