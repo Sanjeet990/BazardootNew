@@ -48,6 +48,7 @@ import { toast } from 'react-toastify';
 import { useAuth } from '../atoms/authAtom';
 import apiClient from '../utils/apiClient';
 import { setPageMeta } from '../utils/seo';
+import { getRegionalScope, canRegionalManageTarget } from '../utils/regionalScope';
 import { ROLE_CONFIG } from '../components/RoleSelectorModal';
 import { UserFormModal, ManageUserRolesModal } from '../components/UserModals';
 import {
@@ -69,9 +70,13 @@ import BankDetailFormPage from '../components/BankDetailFormPage';
 import RowActionsMenu from '../components/RowActionsMenu';
 
 export default function UserDetailsPage({ userId, onBackToDashboard }) {
-  const { activeRole } = useAuth();
+  const { user: currentUser, activeRole } = useAuth();
   const isAdmin = ['super_admin', 'admin'].includes(activeRole);
   const canVerifyUser = ['super_admin', 'admin', 'customer_support_manager'].includes(activeRole);
+  // Regional managers (SPM/DPM) manage only in-region targets; bank details
+  // and role editing stay global-manager only (API-enforced as well).
+  const actorRegionalScope = getRegionalScope(currentUser, activeRole);
+  const isRegionalManagerActor = actorRegionalScope.isRegionalManager;
   const [userData, setUserData] = useState(null);
   const [rolesMeta, setRolesMeta] = useState([]);
   const [docTypesMeta, setDocTypesMeta] = useState([]);
@@ -305,6 +310,10 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
   const isDPM = userRolesList.includes('dpm');
   const isSeller = userRolesList.includes('seller');
   const isFranchise = userRolesList.includes('franchise');
+  const canManageThisUser =
+    !userData ||
+    !isRegionalManagerActor ||
+    canRegionalManageTarget(actorRegionalScope, userData, { allowUnassigned: true });
   const sellerAreas = userData?.sellerServiceAreas || {};
   const sellerIsAllIndia = Boolean(sellerAreas.isAllIndia);
   const sellerStates = Array.isArray(sellerAreas.states) ? sellerAreas.states : [];
@@ -542,7 +551,10 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
     { id: 'roles', label: 'Roles & Access', icon: ShieldCheck, badge: userRolesList.length },
     { id: 'jurisdictions', label: 'Jurisdictions', icon: MapPin, badge: jurisdictionBadge },
     { id: 'addresses', label: 'Addresses', icon: Home, badge: sortedAddresses.length },
-    { id: 'bank_details', label: 'Bank Details', icon: Landmark, badge: bankDetailsList.length },
+    // Bank details are admin-managed only; regional managers don't see them.
+    ...(isRegionalManagerActor
+      ? []
+      : [{ id: 'bank_details', label: 'Bank Details', icon: Landmark, badge: bankDetailsList.length }]),
     {
       id: 'documents',
       label: 'Documents',
@@ -646,7 +658,8 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
             <RefreshCw className="w-4 h-4" />
           </button>
 
-          <button
+          {canManageThisUser && (
+            <button
             onClick={() => setEditUserModalOpen(true)}
             type="button"
             className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/60 transition-colors shadow-sm shrink-0"
@@ -654,8 +667,10 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
             <Edit className="w-3.5 h-3.5 text-sky-500 shrink-0" />
             <span>Edit</span>
           </button>
+          )}
 
-          <button
+          {!isRegionalManagerActor && (
+            <button
             onClick={() => setManageRolesModalOpen(true)}
             type="button"
             className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors shadow-sm shrink-0"
@@ -663,8 +678,9 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
             <ShieldCheck className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
             <span>Roles</span>
           </button>
+          )}
 
-          {isSPM && (
+          {isSPM && !isRegionalManagerActor && (
             <button
               onClick={() => setManageStatesModalOpen(true)}
               type="button"
@@ -675,7 +691,7 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
             </button>
           )}
 
-          {isDPM && (
+          {isDPM && (!isRegionalManagerActor || activeRole === 'spm') && canManageThisUser && (
             <button
               onClick={() => setManageDistrictsModalOpen(true)}
               type="button"
@@ -686,7 +702,7 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
             </button>
           )}
 
-          {isSeller && (
+          {isSeller && canManageThisUser && (
             <button
               onClick={() => setManageSellerAreasModalOpen(true)}
               type="button"
@@ -697,7 +713,7 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
             </button>
           )}
 
-          {isFranchise && (
+          {isFranchise && canManageThisUser && (
             <button
               onClick={() => setManageFranchiseAreaModalOpen(true)}
               type="button"
@@ -708,7 +724,8 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
             </button>
           )}
 
-          <button
+          {canManageThisUser && (
+            <button
             onClick={() => setBanModalOpen(true)}
             type="button"
             className={`inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors shadow-sm border shrink-0 ${
@@ -720,6 +737,7 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
             {userData.isActive ? <UserX className="w-3.5 h-3.5 shrink-0" /> : <UserCheck className="w-3.5 h-3.5 shrink-0" />}
             <span>{userData.isActive ? 'Ban' : 'Unban'}</span>
           </button>
+          )}
         </div>
       </div>
 
@@ -901,13 +919,15 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
                     <p className="text-[11px] text-slate-400">Account identity, contact & verification status</p>
                   </div>
                 </div>
-                <button
+                {canManageThisUser && (
+                  <button
                   type="button"
                   onClick={() => setEditUserModalOpen(true)}
                   className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline"
                 >
                   Edit
                 </button>
+                )}
               </div>
 
               <div className="space-y-3.5 text-xs">
@@ -1222,13 +1242,15 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
                   <p className="text-[11px] text-slate-400">Multi-tier role privileges and organizational levels</p>
                 </div>
               </div>
-              <button
+              {!isRegionalManagerActor && (
+                <button
                 type="button"
                 onClick={() => setManageRolesModalOpen(true)}
                 className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
               >
                 Change Roles
               </button>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1959,7 +1981,7 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
         )}
 
         {/* TAB 6: BANK DETAILS (ADMIN MANAGED + SEPARATE VIEW/EDIT/ADD PAGE) */}
-        {activeTab === 'bank_details' && (
+        {activeTab === 'bank_details' && !isRegionalManagerActor && (
           <div className="space-y-4">
             {bankFormTarget ? (
               <BankDetailFormPage
@@ -2154,6 +2176,7 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
       <UserFormModal
         isOpen={editUserModalOpen}
         userToEdit={userData}
+        regionalRestrictions={isRegionalManagerActor ? actorRegionalScope : null}
         onClose={() => setEditUserModalOpen(false)}
         onSuccess={() => {
           setEditUserModalOpen(false);

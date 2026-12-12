@@ -22,10 +22,18 @@ const AVAILABLE_ROLES = [
 /**
  * Add / Edit User Modal
  */
-export function UserFormModal({ isOpen, userToEdit = null, onClose, onSuccess }) {
+export function UserFormModal({ isOpen, userToEdit = null, onClose, onSuccess, regionalRestrictions = null }) {
   if (!isOpen) return null;
 
   const isEditing = Boolean(userToEdit);
+  // Regional managers (SPM/DPM): may create only seller/franchise (+DPM for
+  // SPM) users and may never change roles when editing — mirrors the
+  // server-side guard in userController.
+  const isRegionalRestricted = Boolean(regionalRestrictions?.isRegionalManager);
+  const lockRoleChanges = isRegionalRestricted && isEditing;
+  const visibleRoles = isRegionalRestricted && !isEditing
+    ? AVAILABLE_ROLES.filter((r) => r.locked || (regionalRestrictions.allowedTargetRoles || []).includes(r.id))
+    : AVAILABLE_ROLES;
   const [name, setName] = useState(userToEdit?.name || '');
   const [email, setEmail] = useState(userToEdit?.email || '');
   const [mobile, setMobile] = useState(userToEdit?.mobile || '');
@@ -181,20 +189,26 @@ export function UserFormModal({ isOpen, userToEdit = null, onClose, onSuccess })
               </span>
             </div>
 
+            {lockRoleChanges && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2">
+                Roles are locked for regional managers and can only be changed by an Admin.
+              </p>
+            )}
+
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {AVAILABLE_ROLES.map((r) => {
+              {visibleRoles.map((r) => {
                 const isSelected = selectedRoles.includes(r.id);
-                const isLocked = r.locked;
+                const isLocked = r.locked || lockRoleChanges;
 
                 return (
                   <div
                     key={r.id}
                     onClick={() => !isLocked && toggleRole(r.id)}
-                    className={`flex items-center justify-between p-2 rounded-xl text-xs border cursor-pointer select-none transition-all ${
+                    className={`flex items-center justify-between p-2 rounded-xl text-xs border select-none transition-all ${
                       isSelected
                         ? 'border-sky-500 bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300 font-bold'
                         : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    } ${isLocked ? 'cursor-not-allowed opacity-80' : ''}`}
+                    } ${isLocked ? 'cursor-not-allowed opacity-80' : 'cursor-pointer'}`}
                   >
                     <span className="truncate">{r.label}</span>
                     {isLocked ? (

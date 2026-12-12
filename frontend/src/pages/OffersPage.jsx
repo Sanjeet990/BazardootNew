@@ -13,10 +13,30 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
+import { useAuth } from '../atoms/authAtom';
+import { getRegionalScope, locationInRegionalScope } from '../utils/regionalScope';
 import ConfirmDeleteModal from '../components/ConfirmDeleteModal';
 import RowActionsMenu from '../components/RowActionsMenu';
 
 export default function OffersPage({ onOpenForm }) {
+  const { user, activeRole } = useAuth();
+  const regionalScope = getRegionalScope(user, activeRole);
+  const isRegionalManager = regionalScope.isRegionalManager;
+
+  // Mirror of the backend manage check: SPM manages state offers in their
+  // assigned state(s), DPM manages district offers in their assigned
+  // district(s); seller offers listed for regional managers already target
+  // in-region sellers. Global/cross-role offers stay view-only.
+  const canManageOffer = (offer) =>
+    !isRegionalManager ||
+    (offer.scope === 'state' &&
+      regionalScope.role === 'spm' &&
+      locationInRegionalScope(regionalScope, offer.state, '')) ||
+    (offer.scope === 'district' &&
+      regionalScope.role === 'dpm' &&
+      locationInRegionalScope(regionalScope, offer.state, offer.district)) ||
+    offer.scope === 'seller';
+
   const [offers, setOffers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -201,24 +221,28 @@ export default function OffersPage({ onOpenForm }) {
                             iconClass: 'text-slate-500',
                             onClick: () => onOpenForm(offer._id, 'view'),
                           },
-                          {
-                            label: 'Edit',
-                            icon: Edit,
-                            iconClass: 'text-sky-600 dark:text-sky-400',
-                            onClick: () => onOpenForm(offer._id, 'edit'),
-                          },
-                          {
-                            label: 'Delete',
-                            icon: Trash2,
-                            danger: true,
-                            onClick: () => setDeleteTarget(offer),
-                          },
-                          {
-                            label: 'Invalidate',
-                            icon: Ban,
-                            iconClass: 'text-amber-600 dark:text-amber-400',
-                            onClick: () => setInvalidateTarget(offer),
-                          },
+                          ...(canManageOffer(offer)
+                            ? [
+                                {
+                                  label: 'Edit',
+                                  icon: Edit,
+                                  iconClass: 'text-sky-600 dark:text-sky-400',
+                                  onClick: () => onOpenForm(offer._id, 'edit'),
+                                },
+                                {
+                                  label: 'Delete',
+                                  icon: Trash2,
+                                  danger: true,
+                                  onClick: () => setDeleteTarget(offer),
+                                },
+                                {
+                                  label: 'Invalidate',
+                                  icon: Ban,
+                                  iconClass: 'text-amber-600 dark:text-amber-400',
+                                  onClick: () => setInvalidateTarget(offer),
+                                },
+                              ]
+                            : []),
                         ]}
                       />
                     </td>

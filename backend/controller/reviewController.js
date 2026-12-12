@@ -5,6 +5,8 @@ const AIConfig = require('../models/AIConfig');
 const { createJsonCompletion, providerOf } = require('../utils/textAiService');
 const { buildMessages } = require('../utils/aiAssistTasks');
 const { sendNotification } = require('../utils/notificationService');
+const { getRegionalScope, locationInScope } = require('../utils/regionalScope');
+const User = require('../models/User');
 
 const REVIEW_MODERATOR_ROLES = ['super_admin', 'admin', 'customer_support_manager'];
 const REPLY_ALLOWED_ROLES = ['super_admin', 'admin', 'customer_support_manager', 'seller'];
@@ -152,7 +154,7 @@ exports.getProductCommentsForManage = async (req, res) => {
       return res.status(400).json({ status: 'error', message: 'Invalid product ID.' });
     }
 
-    const product = await Product.findById(productId).select('_id sellerId name').lean();
+    const product = await Product.findById(productId).select('_id sellerId sellerState sellerDistrict name').lean();
     if (!product) {
       return res.status(404).json({ status: 'error', message: 'Product not found.' });
     }
@@ -160,6 +162,26 @@ exports.getProductCommentsForManage = async (req, res) => {
     const effectiveRole = getEffectiveRole(req);
     if (effectiveRole === 'seller' && String(product.sellerId) !== String(req.user._id)) {
       return res.status(403).json({ status: 'error', message: 'You can only view comments on your own products.' });
+    }
+
+    // SPM/DPM may only view comments on products of sellers in their region.
+    const regionalScope = getRegionalScope(req);
+    if (regionalScope.isRegionalManager) {
+      let state = product.sellerState || '';
+      let district = product.sellerDistrict || '';
+      if (!state && product.sellerId) {
+        const seller = await User.findById(product.sellerId)
+          .select('sellerStoreAddress.state sellerStoreAddress.district')
+          .lean();
+        state = seller?.sellerStoreAddress?.state || '';
+        district = seller?.sellerStoreAddress?.district || '';
+      }
+      if (!locationInScope(regionalScope, state, district)) {
+        return res.status(403).json({
+          status: 'error',
+          message: 'You can only view comments on products in your assigned area.',
+        });
+      }
     }
 
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);

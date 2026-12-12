@@ -50,6 +50,7 @@ export default function OperationsOverviewPage({ onNavigateToPay }) {
   const { activeRole } = useAuth();
   const isAdmin = ['super_admin', 'admin'].includes(activeRole);
   const isSupport = activeRole === 'customer_support_manager';
+  const isRegionalManager = ['spm', 'dpm'].includes(activeRole);
 
   useEffect(() => {
     setPageMeta({
@@ -224,11 +225,16 @@ export default function OperationsOverviewPage({ onNavigateToPay }) {
           hint: 'Seller commission − partner commissions',
         }
       : {
-          label: activeRole === 'seller' ? 'Net Collection' : 'Commission Earned',
+          label: activeRole === 'seller' ? 'Net Collection' : isRegionalManager ? 'Regional Commission' : 'Commission Earned',
           value: money(commissions.total),
           icon: Wallet,
           tone: 'text-emerald-600',
-          hint: activeRole === 'seller' ? 'Net amount after platform commission' : 'Net payout after commissions',
+          hint:
+            activeRole === 'seller'
+              ? 'Net amount after platform commission'
+              : isRegionalManager
+                ? 'Partner payouts on orders in your area'
+                : 'Net payout after commissions',
         },
     {
       label: 'Pending Payouts',
@@ -272,7 +278,11 @@ export default function OperationsOverviewPage({ onNavigateToPay }) {
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {isAdmin
                 ? 'Platform-wide orders, collections, commissions, GST and profit & loss.'
-                : 'Your orders, collections, commissions and payout performance.'}
+                : isRegionalManager
+                  ? activeRole === 'spm'
+                    ? 'Orders, collections, commissions and payouts for sellers in your assigned state(s).'
+                    : 'Orders, collections, commissions and payouts for sellers in your assigned district(s).'
+                  : 'Your orders, collections, commissions and payout performance.'}
             </p>
           </div>
         </div>

@@ -14,10 +14,17 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
+import { useAuth } from '../atoms/authAtom';
+import { getRegionalScope, locationInRegionalScope, formatRegionalScopeLabel } from '../utils/regionalScope';
 import ConfirmDeleteModal from '../components/ConfirmDeleteModal';
 import AiAssistModal, { AiAssistButton } from '../components/AiAssistModal';
 
 export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }) {
+  const { user, activeRole } = useAuth();
+  const regionalScope = getRegionalScope(user, activeRole);
+  const isRegionalManager = regionalScope.isRegionalManager;
+  const requiredRegionalScope =
+    regionalScope.role === 'spm' ? 'state' : regionalScope.role === 'dpm' ? 'district' : null;
   const isEdit = Boolean(offerId && offerId !== 'new');
   const [isEditing, setIsEditing] = useState(!isEdit || initialOffer === 'edit');
 
@@ -51,9 +58,47 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
 
   const [isActive, setIsActive] = useState(true);
 
+  // Regional managers (SPM/DPM) may only create offers inside their own
+  // jurisdiction: SPM -> state-scoped, DPM -> district-scoped. When editing
+  // an existing seller-scoped offer targeting an in-region seller, the
+  // seller scope stays available (the backend enforces the same rule).
+  const allowedScopeOptions = !isRegionalManager
+    ? ['global', 'state', 'district', 'seller']
+    : [...new Set([requiredRegionalScope, scope === 'seller' ? 'seller' : null].filter(Boolean))];
+  const regionalScopeLabel = formatRegionalScopeLabel(regionalScope);
+  const allowedStateNames =
+    regionalScope.role === 'spm'
+      ? regionalScope.states
+      : regionalScope.role === 'dpm'
+        ? [...new Set(regionalScope.districts.map((d) => d.state))]
+        : [];
+  const normName = (v) => String(v || '').trim().toLowerCase();
+  const filteredStatesList = isRegionalManager
+    ? statesList.filter((s) => allowedStateNames.some((ast) => normName(ast) === normName(s.name)))
+    : statesList;
+  // Mirror of the backend manage check for the Edit/Delete/Invalidate buttons:
+  // global (and cross-role) offers are view-only for regional managers.
+  const canManageThisOffer =
+    !isRegionalManager ||
+    (scope === 'state' &&
+      regionalScope.role === 'spm' &&
+      locationInRegionalScope(regionalScope, state, '')) ||
+    (scope === 'district' &&
+      regionalScope.role === 'dpm' &&
+      locationInRegionalScope(regionalScope, state, district)) ||
+    scope === 'seller';
+
   useEffect(() => {
     setIsEditing(!isEdit || initialOffer === 'edit');
   }, [isEdit, initialOffer]);
+
+  // New offers by regional managers always start at their required scope.
+  useEffect(() => {
+    if (!isEdit && isRegionalManager && requiredRegionalScope) {
+      setScope((prev) => (allowedScopeOptions.includes(prev) ? prev : requiredRegionalScope));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEdit, isRegionalManager, requiredRegionalScope]);
 
   useEffect(() => {
     const handleOutside = (event) => {
@@ -158,9 +203,19 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
           setDiscountValue('');
           setStartDate('');
           setEndDate('');
-          setScope('global');
-          setState('');
-          setDistrict('');
+          setScope(requiredRegionalScope || 'global');
+          if (regionalScope.role === 'spm' && regionalScope.states.length === 1) {
+            setState(regionalScope.states[0]);
+          } else if (regionalScope.role === 'dpm' && regionalScope.districts.length === 1) {
+            setState(regionalScope.districts[0].state);
+          } else {
+            setState('');
+          }
+          if (regionalScope.role === 'dpm' && regionalScope.districts.length === 1) {
+            setDistrict(regionalScope.districts[0].district);
+          } else {
+            setDistrict('');
+          }
           setSellerId('');
           setSellerName('');
           setSelectedSeller(null);
@@ -184,6 +239,14 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
   }, [isEdit, offerId]);
 
   const handleScopeChange = (nextScope) => {
+    if (isRegionalManager && !allowedScopeOptions.includes(nextScope)) {
+      toast.warning(
+        regionalScope.role === 'dpm'
+          ? 'DPM offers must be district scoped to your assigned district(s).'
+          : 'SPM offers must be state scoped to your assigned state(s).',
+      );
+      return;
+    }
     setScope(nextScope);
     if (nextScope !== 'state' && nextScope !== 'district') {
       setState('');
@@ -203,7 +266,16 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
   };
 
   const selectedStateObj = statesList.find((s) => s.name === state) || null;
-  const districtOptions = Array.isArray(selectedStateObj?.districts) ? selectedStateObj.districts : [];
+  const rawDistrictOptions = Array.isArray(selectedStateObj?.districts) ? selectedStateObj.districts : [];
+  // DPMs only pick from their assigned district(s) within the selected state.
+  const districtOptions =
+    regionalScope.role === 'dpm'
+      ? rawDistrictOptions.filter((d) =>
+          regionalScope.districts.some(
+            (dd) => normName(dd.state) === normName(state) && normName(dd.district) === normName(d),
+          ),
+        )
+      : rawDistrictOptions;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -229,6 +301,26 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
     }
     if (scope === 'seller' && !sellerId) {
       toast.warning('Please select a seller.');
+      return;
+    }
+    if (isRegionalManager && !allowedScopeOptions.includes(scope)) {
+      toast.warning(
+        regionalScope.role === 'dpm'
+          ? 'DPM offers must be district scoped to your assigned district(s).'
+          : 'SPM offers must be state scoped to your assigned state(s).',
+      );
+      return;
+    }
+    if (
+      isRegionalManager &&
+      scope !== 'seller' &&
+      !locationInRegionalScope(regionalScope, state, district)
+    ) {
+      toast.warning(
+        regionalScope.role === 'dpm'
+          ? 'Please select one of your assigned districts.'
+          : 'Please select one of your assigned states.',
+      );
       return;
     }
 
@@ -374,7 +466,7 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
 
         {isEdit && (
           <div className="flex items-center space-x-2 shrink-0">
-            {!isEditing && (
+            {!isEditing && canManageThisOffer && (
               <button
                 type="button"
                 onClick={() => setIsEditing(true)}
@@ -384,6 +476,8 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
                 <span>Edit</span>
               </button>
             )}
+            {canManageThisOffer && (
+              <>
             <button
               type="button"
               onClick={() => {
@@ -406,6 +500,8 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
               <Ban className="w-4 h-4" />
               <span>Invalidate</span>
             </button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -570,8 +666,14 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
           {/* Offer Scope */}
           <div className="space-y-3">
             <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">Offer Availability Scope</h4>
+            {isRegionalManager && regionalScopeLabel && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {regionalScope.role === 'dpm' ? 'District' : 'State'} offers are limited to your assigned{' '}
+                {regionalScope.role === 'dpm' ? 'district(s)' : 'state(s)'}: {regionalScopeLabel}
+              </p>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-              {['global', 'state', 'district', 'seller'].map((opt) => (
+              {allowedScopeOptions.map((opt) => (
                 <button
                   key={opt}
                   type="button"
@@ -601,10 +703,13 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
                   className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
                 >
                   <option value="">{statesLoading ? 'Loading states...' : 'Select state'}</option>
-                  {state && !statesList.some((s) => s.name === state) && (
+                  {state &&
+                    !filteredStatesList.some((s) => s.name === state) &&
+                    (!isRegionalManager ||
+                      allowedStateNames.some((ast) => normName(ast) === normName(state))) && (
                     <option value={state}>{state}</option>
                   )}
-                  {statesList.map((s) => (
+                  {filteredStatesList.map((s) => (
                     <option key={s._id || s.code || s.name} value={s.name}>
                       {s.name}
                     </option>
@@ -628,10 +733,13 @@ export default function OfferFormPage({ offerId, initialOffer = 'view', onBack }
                     className="w-full bg-slate-50 dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-sky-500"
                   >
                     <option value="">{statesLoading ? 'Loading states...' : 'Select state'}</option>
-                    {state && !statesList.some((s) => s.name === state) && (
+                    {state &&
+                    !filteredStatesList.some((s) => s.name === state) &&
+                    (!isRegionalManager ||
+                      allowedStateNames.some((ast) => normName(ast) === normName(state))) && (
                       <option value={state}>{state}</option>
                     )}
-                    {statesList.map((s) => (
+                    {filteredStatesList.map((s) => (
                       <option key={s._id || s.code || s.name} value={s.name}>
                         {s.name}
                       </option>

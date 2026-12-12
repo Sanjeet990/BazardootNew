@@ -18,11 +18,13 @@ const PARTNER_AND_ADMINS = [
 router.get('/my', restrictTo(...PARTNER_AND_ADMINS), payoutController.getMyPayouts);
 router.get('/my/:id', restrictTo(...PARTNER_AND_ADMINS), payoutController.getMyPayoutDetail);
 
-// Operations overview (partners are scoped to their own numbers).
-router.get('/overview', restrictTo(...PARTNER_AND_ADMINS), payoutController.getOperationsOverview);
+// Operations overview (partners are scoped to their own numbers; SPM/DPM are
+// scoped to orders of sellers in their state/district — controller-enforced).
+const OVERVIEW_ROLES = [...PARTNER_AND_ADMINS, 'spm', 'dpm'];
+router.get('/overview', restrictTo(...OVERVIEW_ROLES), payoutController.getOperationsOverview);
 
-// Reports / exports.
-router.get('/export', restrictTo(...PARTNER_AND_ADMINS), payoutController.exportPayouts);
+// Reports / exports (same regional scoping as the overview).
+router.get('/export', restrictTo(...OVERVIEW_ROLES), payoutController.exportPayouts);
 
 // Admin-only actions and compliance trail.
 router.get(

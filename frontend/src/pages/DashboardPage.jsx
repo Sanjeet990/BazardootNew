@@ -131,6 +131,10 @@ import MediaGalleryPage from './MediaGalleryPage';
 import AiConfigPage from './AiConfigPage';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
+import {
+  getRegionalScope,
+  formatRegionalScopeLabel,
+} from '../utils/regionalScope';
 
 /**
  * Menu Category & Item Definitions with Strict RBAC
@@ -152,13 +156,15 @@ const MENU_SCHEMA = [
   {
     category: 'User Management',
     id: 'user_management',
-    roles: ['super_admin', 'admin', 'customer_support_manager', 'customer_support_agent'],
+    // SPM/DPM get the Users page too, hard-scoped by the API to their own
+    // state/district sellers & franchises (SPM also sees/manages DPMs).
+    roles: ['super_admin', 'admin', 'customer_support_manager', 'customer_support_agent', 'spm', 'dpm'],
     items: [
       {
         id: 'users',
         label: 'Users',
         icon: Users,
-        roles: ['super_admin', 'admin', 'customer_support_manager', 'customer_support_agent'],
+        roles: ['super_admin', 'admin', 'customer_support_manager', 'customer_support_agent', 'spm', 'dpm'],
         breadcrumb: ['Dashboard', 'User Management', 'Users'],
       },
       {
@@ -567,6 +573,12 @@ export default function DashboardPage({
       currentUserRoles.includes('admin') ||
       currentUserRoles.includes('customer_support_manager')
   );
+
+  // Regional managers (SPM = state, DPM = district): the Users panel and
+  // several row actions are scoped to their jurisdiction (API-enforced).
+  const regionalScope = getRegionalScope(user, activeRole);
+  const isRegionalManager = regionalScope.isRegionalManager;
+  const regionalScopeLabel = formatRegionalScopeLabel(regionalScope);
 
   // Selected User ID when viewing user details within dashboard
   const [selectedUserId, setSelectedUserId] = useState(viewingUserId);
@@ -1504,21 +1516,45 @@ export default function DashboardPage({
         {/* ======================================================== */}
         {!selectedUserId && !selectedHubId && activeMenuId === 'users' && (
           <div className="space-y-4 flex-1 flex flex-col">
-            
+
+            {/* Regional jurisdiction banner (SPM / DPM only) */}
+            {isRegionalManager && (
+              <div className={`flex flex-wrap items-center gap-2 px-4 py-3 rounded-2xl border text-xs font-semibold ${
+                regionalScope.hasJurisdiction
+                  ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-200'
+                  : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+              }`}>
+                <MapPin className="w-4 h-4 shrink-0" />
+                {regionalScope.hasJurisdiction ? (
+                  <span>
+                    {activeRole === 'spm'
+                      ? <>You are viewing sellers, franchises &amp; DPMs in your assigned state(s): <strong>{regionalScopeLabel}</strong>.</>
+                      : <>You are viewing sellers &amp; franchises in your assigned district(s): <strong>{regionalScopeLabel}</strong>.</>}
+                  </span>
+                ) : (
+                  <span>
+                    No {activeRole === 'spm' ? 'states' : 'districts'} are assigned to your account yet, so no regional users are shown. Please contact an Admin to assign your jurisdiction.
+                  </span>
+                )}
+              </div>
+            )}
+
             {/* Top Toolbar: Add User Button & Filters */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center space-x-2">
-                <button
-                  onClick={() => {
-                    setUserToEdit(null);
-                    setUserModalOpen(true);
-                  }}
-                  type="button"
-                  className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-all shadow-md shadow-sky-600/20 active:scale-[0.98]"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  <span>Add User</span>
-                </button>
+                {(!isRegionalManager || regionalScope.hasJurisdiction) && (
+                  <button
+                    onClick={() => {
+                      setUserToEdit(null);
+                      setUserModalOpen(true);
+                    }}
+                    type="button"
+                    className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-all shadow-md shadow-sky-600/20 active:scale-[0.98]"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>{isRegionalManager ? 'Add Regional User' : 'Add User'}</span>
+                  </button>
+                )}
 
                 <button
                   onClick={fetchUsers}
@@ -1555,22 +1591,33 @@ export default function DashboardPage({
                   }}
                   className="w-full sm:w-auto bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none"
                 >
-                  <option value="all">All Roles</option>
-                  <option value="super_admin">Super Admin</option>
-                  <option value="admin">Admin</option>
-                  <option value="spm">SPM</option>
-                  <option value="dpm">DPM</option>
-                  <option value="franchise">Franchise</option>
-                  <option value="seller">Seller</option>
-                  <option value="sales_manager">Sales Manager</option>
-                  <option value="sales_executive">Sales Executive</option>
-                  <option value="billing_manager">Billing Manager</option>
-                  <option value="billing_executive">Billing Executive</option>
-                  <option value="customer_support_manager">Customer Support Manager</option>
-                  <option value="customer_support_agent">Customer Support Agent</option>
-                  <option value="warehouse_manager">Warehouse Manager</option>
-                  <option value="delivery_partner">Delivery Partner</option>
-                  <option value="customer">Customer</option>
+                  {isRegionalManager ? (
+                    <>
+                      <option value="all">All Regional Roles</option>
+                      <option value="seller">Seller</option>
+                      <option value="franchise">Franchise</option>
+                      {activeRole === 'spm' && <option value="dpm">DPM</option>}
+                    </>
+                  ) : (
+                    <>
+                      <option value="all">All Roles</option>
+                      <option value="super_admin">Super Admin</option>
+                      <option value="admin">Admin</option>
+                      <option value="spm">SPM</option>
+                      <option value="dpm">DPM</option>
+                      <option value="franchise">Franchise</option>
+                      <option value="seller">Seller</option>
+                      <option value="sales_manager">Sales Manager</option>
+                      <option value="sales_executive">Sales Executive</option>
+                      <option value="billing_manager">Billing Manager</option>
+                      <option value="billing_executive">Billing Executive</option>
+                      <option value="customer_support_manager">Customer Support Manager</option>
+                      <option value="customer_support_agent">Customer Support Agent</option>
+                      <option value="warehouse_manager">Warehouse Manager</option>
+                      <option value="delivery_partner">Delivery Partner</option>
+                      <option value="customer">Customer</option>
+                    </>
+                  )}
                 </select>
 
                 <select
@@ -1661,7 +1708,8 @@ export default function DashboardPage({
                                     <Edit className="w-3.5 h-3.5 text-slate-500" />
                                     <span>Edit User</span>
                                   </button>
-                                  <button
+                                  {!isRegionalManager && (
+                                    <button
                                     onClick={() => {
                                       setUserForRoles(u);
                                       setManageRolesModalOpen(true);
@@ -1672,6 +1720,7 @@ export default function DashboardPage({
                                     <ShieldCheck className="w-3.5 h-3.5 text-indigo-500" />
                                     <span>Manage Roles</span>
                                   </button>
+                                  )}
                                   {canChangeUserPassword && (
                                     <button
                                       onClick={() => {
@@ -1685,7 +1734,7 @@ export default function DashboardPage({
                                       <span>Change Password</span>
                                     </button>
                                   )}
-                                  {u.roles?.includes('spm') && (
+                                  {!isRegionalManager && u.roles?.includes('spm') && (
                                     <button
                                       onClick={() => {
                                         setUserForStates(u);
@@ -1698,7 +1747,7 @@ export default function DashboardPage({
                                       <span>Manage States</span>
                                     </button>
                                   )}
-                                  {u.roles?.includes('dpm') && (
+                                  {(!isRegionalManager || activeRole === 'spm') && u.roles?.includes('dpm') && (
                                     <button
                                       onClick={() => {
                                         setUserForDistricts(u);
@@ -2036,7 +2085,8 @@ export default function DashboardPage({
                                         <span>Edit User</span>
                                       </button>
 
-                                      <button
+                                      {!isRegionalManager && (
+                                        <button
                                         onClick={() => {
                                           setUserForRoles(u);
                                           setManageRolesModalOpen(true);
@@ -2047,6 +2097,7 @@ export default function DashboardPage({
                                         <ShieldCheck className="w-3.5 h-3.5 text-indigo-500" />
                                         <span>Manage Roles</span>
                                       </button>
+                                      )}
 
                                       {canChangeUserPassword && (
                                         <button
@@ -2063,7 +2114,7 @@ export default function DashboardPage({
                                       )}
 
                                       {/* SPM: Manage States Option */}
-                                      {u.roles?.includes('spm') && (
+                                      {!isRegionalManager && u.roles?.includes('spm') && (
                                         <button
                                           onClick={() => {
                                             setUserForStates(u);
@@ -2078,7 +2129,7 @@ export default function DashboardPage({
                                       )}
 
                                       {/* DPM: Manage Districts Option */}
-                                      {u.roles?.includes('dpm') && (
+                                      {(!isRegionalManager || activeRole === 'spm') && u.roles?.includes('dpm') && (
                                         <button
                                           onClick={() => {
                                             setUserForDistricts(u);
@@ -3928,6 +3979,7 @@ export default function DashboardPage({
       <UserFormModal
         isOpen={userModalOpen}
         userToEdit={userToEdit}
+        regionalRestrictions={isRegionalManager ? regionalScope : null}
         onClose={() => {
           setUserModalOpen(false);
           setUserToEdit(null);

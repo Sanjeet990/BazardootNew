@@ -1,5 +1,31 @@
 const User = require('../models/User');
 const State = require('../models/State');
+const {
+  getRegionalScope,
+  canRegionalManagerAccessUser,
+  regionalDenialMessage,
+  locationInScope,
+} = require('../utils/regionalScope');
+
+/**
+ * Regional guard for address endpoints: only SPM/DPM callers are scoped
+ * (to their own region's sellers/franchises); every other existing caller
+ * (self-service "me" routes, global managers) keeps prior behaviour.
+ * Returns a denial message or null.
+ */
+function regionalAddressGuard(req, targetUser, options = {}) {
+  const scope = getRegionalScope(req);
+  if (!scope.isRegionalManager) return null;
+  if (canRegionalManagerAccessUser(scope, targetUser, options)) return null;
+  return regionalDenialMessage(scope);
+}
+
+function denyIfRegionalGuardFails(req, res, targetUser, options) {
+  const message = regionalAddressGuard(req, targetUser, options);
+  if (!message) return false;
+  res.status(403).json({ status: 'fail', message });
+  return true;
+}
 
 const ALLOWED_LABELS = ['Home', 'Work', 'Other'];
 const INDIAN_MOBILE_REGEX = /^[6-9][0-9]{9}$/;
@@ -153,10 +179,14 @@ function sortAddresses(addresses = []) {
  */
 async function getUserAddresses(req, res) {
   try {
-    const user = await User.findById(req.params.id).select('name addresses');
+    const user = await User.findById(req.params.id).select(
+      'name addresses roles sellerStoreAddress franchiseOfficeAddress assignedDistricts assignedStates'
+    );
     if (!user) {
       return res.status(404).json({ status: 'fail', message: 'User not found' });
     }
+
+    if (denyIfRegionalGuardFails(req, res, user, { allowUnassigned: true })) return;
 
     return res.status(200).json({
       status: 'success',
@@ -183,6 +213,8 @@ async function addUserAddress(req, res) {
     if (!user) {
       return res.status(404).json({ status: 'fail', message: 'User not found' });
     }
+
+    if (denyIfRegionalGuardFails(req, res, user, { allowUnassigned: true })) return;
 
     const { error, data } = await validateAddressPayload(req.body);
     if (error) {
@@ -240,6 +272,8 @@ async function updateUserAddress(req, res) {
     if (!user) {
       return res.status(404).json({ status: 'fail', message: 'User not found' });
     }
+
+    if (denyIfRegionalGuardFails(req, res, user, { allowUnassigned: true })) return;
 
     const targetAddr = (user.addresses || []).id(addressId);
     if (!targetAddr) {
@@ -304,6 +338,8 @@ async function setDefaultUserAddress(req, res) {
       return res.status(404).json({ status: 'fail', message: 'User not found' });
     }
 
+    if (denyIfRegionalGuardFails(req, res, user, { allowUnassigned: true })) return;
+
     const targetAddr = (user.addresses || []).id(addressId);
     if (!targetAddr) {
       return res.status(404).json({ status: 'fail', message: 'Address not found' });
@@ -344,6 +380,8 @@ async function deleteUserAddress(req, res) {
     if (!user) {
       return res.status(404).json({ status: 'fail', message: 'User not found' });
     }
+
+    if (denyIfRegionalGuardFails(req, res, user, { allowUnassigned: true })) return;
 
     const targetAddr = (user.addresses || []).id(addressId);
     if (!targetAddr) {
@@ -392,6 +430,25 @@ async function handleBusinessAddressUpdate(req, res, { roleKey, roleLabel, field
         status: 'fail',
         message: `User does not hold the ${roleLabel} role`,
       });
+    }
+
+    // Regional managers may onboard (address not set yet) or manage
+    // in-region sellers/franchises, and the resulting address must itself
+    // lie inside their jurisdiction.
+    if (denyIfRegionalGuardFails(req, res, user, { allowUnassigned: true })) return;
+    const regionalScope = getRegionalScope(req);
+    if (regionalScope.isRegionalManager) {
+      const resultState = String(req.body.state || '').trim();
+      const resultDistrict = String(req.body.district || '').trim();
+      if (!locationInScope(regionalScope, resultState, resultDistrict)) {
+        return res.status(403).json({
+          status: 'fail',
+          message:
+            regionalScope.role === 'dpm'
+              ? `DPMs can only set this ${locationLabel.toLowerCase()} inside their assigned district(s).`
+              : `SPMs can only set this ${locationLabel.toLowerCase()} inside their assigned state(s).`,
+        });
+      }
     }
 
     const businessName = String(req.body.businessName || '').trim();

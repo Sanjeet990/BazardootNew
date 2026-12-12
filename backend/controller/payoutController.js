@@ -12,6 +12,10 @@ const {
   releaseOrderPayoutsEarly,
   round2,
 } = require('../utils/payoutService');
+const {
+  getRegionalScope,
+  buildSellerGeoScopeFragment,
+} = require('../utils/regionalScope');
 
 const PARTNER_ROLES = ['seller', 'franchise', 'delivery_partner'];
 const ROLE_LABELS = {
@@ -101,6 +105,9 @@ function resolveScope(req) {
   const isGlobal = GLOBAL_VIEWER_ROLES.includes(activeRole);
   const isAdminViewer = ADMIN_VIEWER_ROLES.includes(activeRole);
   const isPartner = PARTNER_ROLES.includes(activeRole);
+  // SPM sees their state's orders, DPM their district's (by seller geography).
+  const regional = getRegionalScope(req);
+  const isRegionalManager = regional.isRegionalManager;
 
   return {
     activeRole,
@@ -108,6 +115,9 @@ function resolveScope(req) {
     isGlobal,
     isAdminViewer,
     isPartner,
+    isRegionalManager,
+    hasJurisdiction: regional.hasJurisdiction,
+    regionalOrderFilter: isRegionalManager ? buildSellerGeoScopeFragment(regional) : {},
     canSeePlatformProfit: isGlobal,
   };
 }
@@ -117,6 +127,7 @@ function orderScopeFilter(scope) {
   if (scope.activeRole === 'seller') return { sellerId: scope.userId };
   if (scope.activeRole === 'franchise') return { franchiseId: scope.userId };
   if (scope.activeRole === 'delivery_partner') return { deliveryPartnerId: scope.userId };
+  if (scope.isRegionalManager) return scope.regionalOrderFilter || { _id: null };
   // Customer support managers see the whole operational picture without profit.
   return {};
 }
@@ -369,13 +380,24 @@ exports.getOperationsOverview = async (req, res) => {
     const dateFilter = { createdAt: { $gte: from, $lte: to } };
     const orderFilter = { $and: [orderScopeFilter(scope), dateFilter] };
 
+    // Regional managers: payouts/returns are scoped through the orders of
+    // sellers inside their state/district (payout entries carry orderId).
+    let regionalOrderIds = null;
+    if (scope.isRegionalManager) {
+      regionalOrderIds = scope.hasJurisdiction
+        ? await Order.distinct('_id', scope.regionalOrderFilter)
+        : [];
+    }
+
     const payoutFilter = {
       entryType: 'partner_payout',
       ...(scope.isGlobal
         ? {}
         : scope.activeRole === 'customer_support_manager'
           ? {}
-          : { userId: scope.userId, payeeRole: scope.activeRole }),
+          : scope.isRegionalManager
+            ? { orderId: { $in: regionalOrderIds || [] } }
+            : { userId: scope.userId, payeeRole: scope.activeRole }),
       createdAt: { $gte: from, $lte: to },
     };
 
@@ -427,7 +449,9 @@ exports.getOperationsOverview = async (req, res) => {
             createdAt: { $gte: from, $lte: to },
             ...(scope.isGlobal || scope.activeRole === 'customer_support_manager'
               ? {}
-              : { userId: scope.userId, payeeRole: scope.activeRole }),
+              : scope.isRegionalManager
+                ? { orderId: { $in: regionalOrderIds || [] } }
+                : { userId: scope.userId, payeeRole: scope.activeRole }),
           },
         },
         {
@@ -484,7 +508,9 @@ exports.getOperationsOverview = async (req, res) => {
     // Returns within the window (linked orders in scope).
     const Return = require('../models/OrderReturn');
     let returnScopeFilter = {};
-    if (!scope.isGlobal && scope.activeRole === 'seller') {
+    if (!scope.isGlobal && scope.isRegionalManager) {
+      returnScopeFilter = { orderId: { $in: regionalOrderIds || [] } };
+    } else if (!scope.isGlobal && scope.activeRole === 'seller') {
       returnScopeFilter = { sellerId: scope.userId };
     } else if (!scope.isGlobal && scope.activeRole === 'franchise') {
       returnScopeFilter = { franchiseId: scope.userId };
@@ -819,7 +845,12 @@ exports.exportPayouts = async (req, res) => {
       { entryType: 'partner_payout' },
       { createdAt: { $gte: from, $lte: to } },
     ];
-    if (scope.isPartner) {
+    if (scope.isRegionalManager) {
+      const regionalOrderIds = scope.hasJurisdiction
+        ? await Order.distinct('_id', scope.regionalOrderFilter)
+        : [];
+      conditions.push({ orderId: { $in: regionalOrderIds } });
+    } else if (scope.isPartner) {
       conditions.push({ userId: scope.userId, payeeRole: scope.activeRole });
     } else if (scope.activeRole === 'customer_support_manager') {
       // Support sees partner payouts, never customer refunds.

@@ -8,6 +8,29 @@ const {
   loadCompletenessDictionaries,
   evaluateUserCompleteness,
 } = require('../utils/userCompleteness');
+const {
+  getRegionalScope,
+  buildRegionalUserFilter,
+  canRegionalManagerAccessUser,
+  regionalDenialMessage,
+  locationInScope,
+} = require('../utils/regionalScope');
+
+/**
+ * Returns a denial message when a regional manager (SPM/DPM) may not touch
+ * the target user, or null when access is allowed. Global managers
+ * (super_admin/admin/customer_support_manager) are never regionally scoped.
+ */
+function regionalUserGuard(req, target, options = {}) {
+  const scope = getRegionalScope(req);
+  if (scope.isGlobalManager) return null;
+  if (canRegionalManagerAccessUser(scope, target, options)) return null;
+  return regionalDenialMessage(scope);
+}
+
+function regionalScopeOf(req) {
+  return getRegionalScope(req);
+}
 
 /**
  * 1. Get all users with search, role filtering, and pagination
@@ -21,23 +44,43 @@ async function getUsers(req, res) {
     const roleFilter = req.query.role || 'all';
     const statusFilter = req.query.status || 'all';
 
-    const query = {};
+    const conditions = [];
 
     if (search) {
-      query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { mobile: { $regex: search, $options: 'i' } },
-      ];
+      conditions.push({
+        $or: [
+          { name: { $regex: search, $options: 'i' } },
+          { email: { $regex: search, $options: 'i' } },
+          { mobile: { $regex: search, $options: 'i' } },
+          { 'sellerStoreAddress.businessName': { $regex: search, $options: 'i' } },
+          { 'franchiseOfficeAddress.businessName': { $regex: search, $options: 'i' } },
+        ],
+      });
     }
 
     if (roleFilter !== 'all') {
-      query.roles = roleFilter;
+      conditions.push({ roles: roleFilter });
     }
 
     if (statusFilter !== 'all') {
-      query.isActive = statusFilter === 'active';
+      conditions.push({ isActive: statusFilter === 'active' });
     }
+
+    // Regional managers (SPM/DPM) only ever see/manage their own region's
+    // sellers & franchises (plus DPMs for an SPM). Global managers are
+    // unaffected: buildRegionalUserFilter returns {} for them.
+    const scope = regionalScopeOf(req);
+    if (scope.isRegionalManager) {
+      if (roleFilter !== 'all' && !scope.allowedTargetRoles.includes(roleFilter)) {
+        conditions.push({ _id: null });
+      } else {
+        conditions.push(buildRegionalUserFilter(scope));
+      }
+    } else if (!scope.isGlobalManager) {
+      conditions.push({ _id: null });
+    }
+
+    const query = conditions.length > 0 ? { $and: conditions } : {};
 
     const total = await User.countDocuments(query);
     const [usersDocs, dictionaries] = await Promise.all([
@@ -91,6 +134,11 @@ async function getUserById(req, res) {
       });
     }
 
+    const guardError = regionalUserGuard(req, userDoc);
+    if (guardError) {
+      return res.status(403).json({ status: 'fail', message: guardError });
+    }
+
     const user = {
       ...userDoc,
       ...evaluateUserCompleteness(userDoc, dictionaries.rolesByName, dictionaries.docTypesByCode),
@@ -138,13 +186,33 @@ async function createUser(req, res) {
     // Ensure customer role is mandatory
     const userRoles = Array.isArray(roles) ? [...new Set([...roles, 'customer'])] : ['customer'];
 
+    // Regional managers may only onboard manageable roles in their region
+    // (SPM: seller/franchise/dpm, DPM: seller/franchise) — never privileged
+    // or cross-region roles. Jurisdiction is assigned afterwards through the
+    // dedicated jurisdiction/address endpoints, so assignedRoles is dropped.
+    const scope = regionalScopeOf(req);
+    let safeAssignedRoles = assignedRoles;
+    if (scope.isRegionalManager) {
+      const requestedRoles = userRoles.filter((r) => r !== 'customer');
+      const disallowed = requestedRoles.filter((r) => !scope.allowedTargetRoles.includes(r));
+      if (disallowed.length > 0) {
+        return res.status(403).json({
+          status: 'fail',
+          message: `Regional managers can only create ${scope.allowedTargetRoles.join(', ')} users.`,
+        });
+      }
+      safeAssignedRoles = [];
+    } else if (!scope.isGlobalManager) {
+      return res.status(403).json({ status: 'fail', message: 'Access denied: insufficient permissions.' });
+    }
+
     const user = await User.create({
       name: name.trim(),
       email: email.toLowerCase().trim(),
       mobile: mobile.trim(),
       password,
       roles: userRoles,
-      assignedRoles,
+      assignedRoles: safeAssignedRoles,
       isActive: true,
       isVerified: { email: true, mobile: true },
     });
@@ -181,6 +249,32 @@ async function updateUser(req, res) {
         status: 'fail',
         message: 'User not found',
       });
+    }
+
+    // Regional managers: in-region (or not-yet-geocoded onboarding) targets
+    // only, and they can never change roles through this endpoint.
+    const scope = regionalScopeOf(req);
+    if (!scope.isGlobalManager) {
+      const guardError = regionalUserGuard(req, user, { allowUnassigned: true });
+      if (guardError) {
+        return res.status(403).json({ status: 'fail', message: guardError });
+      }
+      if (roles && Array.isArray(roles)) {
+        const nextRoles = [...new Set([...roles, 'customer'])].sort().join(',');
+        const currentRoles = [...new Set([...user.roles, 'customer'])].sort().join(',');
+        if (nextRoles !== currentRoles) {
+          return res.status(403).json({
+            status: 'fail',
+            message: 'Regional managers cannot change user roles. Contact an Admin.',
+          });
+        }
+      }
+      if (assignedRoles) {
+        return res.status(403).json({
+          status: 'fail',
+          message: 'Regional managers cannot edit assigned roles directly. Use jurisdiction management instead.',
+        });
+      }
     }
 
     if (name) user.name = name.trim();
@@ -235,6 +329,11 @@ async function toggleBanUser(req, res) {
         status: 'fail',
         message: 'User not found',
       });
+    }
+
+    const guardError = regionalUserGuard(req, user);
+    if (guardError) {
+      return res.status(403).json({ status: 'fail', message: guardError });
     }
 
     user.isActive = typeof isActive === 'boolean' ? isActive : !user.isActive;
@@ -318,6 +417,13 @@ async function deleteUser(req, res) {
         status: 'fail',
         message: 'User not found',
       });
+    }
+
+    // Regional managers may only delete in-scope sellers/franchises
+    // (and DPMs, for an SPM). Global-manager behaviour is unchanged.
+    const guardError = regionalUserGuard(req, user);
+    if (guardError) {
+      return res.status(403).json({ status: 'fail', message: guardError });
     }
 
     // Prevent deleting last super admin
@@ -441,6 +547,34 @@ async function updateUserDistricts(req, res) {
       });
     }
 
+    // SPM -> DPM management: an SPM may (re)assign districts only inside
+    // their own assigned state(s), and only for DPMs already in that scope
+    // (or DPMs with no districts assigned yet).
+    {
+      const scope = regionalScopeOf(req);
+      if (!scope.isGlobalManager) {
+        if (scope.role !== 'spm') {
+          return res.status(403).json({
+            status: 'fail',
+            message: 'Only an Admin or the SPM of that state can assign DPM districts.',
+          });
+        }
+        const guardError = regionalUserGuard(req, user, { allowUnassigned: true });
+        if (guardError) {
+          return res.status(403).json({ status: 'fail', message: guardError });
+        }
+        const outside = (Array.isArray(districts) ? districts : []).filter(
+          (d) => d && d.state && !locationInScope(scope, d.state, '')
+        );
+        if (outside.length > 0) {
+          return res.status(403).json({
+            status: 'fail',
+            message: 'SPMs can only assign districts within their assigned state(s).',
+          });
+        }
+      }
+    }
+
     // Normalize districts array: array of { state, district }
     const cleanDistricts = (Array.isArray(districts) ? districts : [])
       .map((item) => {
@@ -516,6 +650,11 @@ async function getUserById(req, res) {
       });
     }
 
+    const guardError = regionalUserGuard(req, userDoc);
+    if (guardError) {
+      return res.status(403).json({ status: 'fail', message: guardError });
+    }
+
     const user = {
       ...userDoc,
       ...evaluateUserCompleteness(userDoc, dictionaries.rolesByName, dictionaries.docTypesByCode),
@@ -575,6 +714,12 @@ async function uploadUserDocument(req, res) {
         status: 'fail',
         message: 'User not found',
       });
+    }
+
+    const docGuardError = regionalUserGuard(req, user, { allowUnassigned: true });
+    if (docGuardError) {
+      safeUnlink(req.file.path);
+      return res.status(403).json({ status: 'fail', message: docGuardError });
     }
 
     const docType = await DocumentType.findOne({ code: docCode });
@@ -651,12 +796,17 @@ async function viewUserDocument(req, res) {
     const { id, code } = req.params;
     const docCode = String(code || '').toLowerCase().trim();
 
-    const user = await User.findById(id).select('name documents');
+    const user = await User.findById(id).select('name documents roles sellerStoreAddress franchiseOfficeAddress assignedDistricts assignedStates');
     if (!user) {
       return res.status(404).json({
         status: 'fail',
         message: 'User not found',
       });
+    }
+
+    const docViewGuardError = regionalUserGuard(req, user, { allowUnassigned: true });
+    if (docViewGuardError) {
+      return res.status(403).json({ status: 'fail', message: docViewGuardError });
     }
 
     const doc = (user.documents || []).find((d) => d.code === docCode);
@@ -711,6 +861,11 @@ async function updateSellerAreas(req, res) {
         status: 'fail',
         message: 'User does not hold the Seller role',
       });
+    }
+
+    const sellerAreasGuard = regionalUserGuard(req, user, { allowUnassigned: true });
+    if (sellerAreasGuard) {
+      return res.status(403).json({ status: 'fail', message: sellerAreasGuard });
     }
 
     const cleanIsAllIndia = Boolean(isAllIndia);
@@ -849,6 +1004,11 @@ async function updateFranchiseArea(req, res) {
         status: 'fail',
         message: 'User does not hold the Franchise role',
       });
+    }
+
+    const franchiseAreaGuard = regionalUserGuard(req, user, { allowUnassigned: true });
+    if (franchiseAreaGuard) {
+      return res.status(403).json({ status: 'fail', message: franchiseAreaGuard });
     }
 
     const rawPoints = Array.isArray(coordinates) ? coordinates : [];
