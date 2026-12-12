@@ -3,10 +3,21 @@ const router = express.Router();
 const paymentEntryController = require('../controller/paymentEntryController');
 const { protect, restrictTo } = require('../middleware/authMiddleware');
 
-router.use(protect, restrictTo('super_admin', 'admin'));
+router.use(protect);
 
-router.get('/', paymentEntryController.getPaymentEntries);
-router.patch('/:id/mark-paid', paymentEntryController.markEntryPaid);
-router.delete('/:id', paymentEntryController.deletePaymentEntry);
+// Admin / Super Admin / Technical Support Manager share the To Pay queue.
+// Technical Support Managers are additionally limited to partner payouts inside
+// the controller.
+router.get(
+  '/',
+  restrictTo('super_admin', 'admin', 'customer_support_manager'),
+  paymentEntryController.getPaymentEntries
+);
+router.patch(
+  '/:id/mark-paid',
+  restrictTo('super_admin', 'admin', 'customer_support_manager'),
+  paymentEntryController.markEntryPaid
+);
+router.delete('/:id', restrictTo('super_admin', 'admin'), paymentEntryController.deletePaymentEntry);
 
 module.exports = router;

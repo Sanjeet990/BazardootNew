@@ -12,6 +12,12 @@ const { sendNotification } = require('../utils/notificationService');
 const { getGlobalWalletEnabled, isWalletEnabledForUser } = require('../utils/walletHelper');
 const { createPaymentRecord } = require('../utils/paymentRecordService');
 const {
+  ensurePayoutEntriesForOrder,
+  cancelPayoutsForOrder,
+  handleOrderDelivered,
+  syncDeliveryPartnerPayout,
+} = require('../utils/payoutService');
+const {
   getActiveFranchises,
   findFranchiseForPoint,
   isPointInGeoJsonPolygon,
@@ -829,6 +835,18 @@ exports.createOrder = async (req, res) => {
       await notifyOrderRecipients(order, req.user);
     }
 
+    // Create the partner payout envelopes (seller / franchise / delivery partner).
+    // These start "In Progress" and become payable after delivery + the return
+    // window + 3 day cooling-off period. Idempotent and cluster-safe.
+    try {
+      await ensurePayoutEntriesForOrder(order, {
+        actorId: req.user._id,
+        actorRole: 'customer',
+      });
+    } catch (payoutError) {
+      console.error('createOrder payout bootstrap error:', payoutError.message);
+    }
+
     return res.status(201).json({
       status: 'success',
       message: isInstantPlace ? 'Order placed successfully.' : 'Order created. Complete payment to place order.',
@@ -944,6 +962,14 @@ exports.verifyOrderPayment = async (req, res) => {
 
       if (wasUnplaced) {
         await notifyOrderRecipients(order, req.user);
+        try {
+          await ensurePayoutEntriesForOrder(order, {
+            actorId: req.user._id,
+            actorRole: 'customer',
+          });
+        } catch (payoutError) {
+          console.error('verifyOrderPayment payout bootstrap error:', payoutError.message);
+        }
       }
     } else if (verification.paymentStatus === 'failed' || clientReportedFailure) {
       order.paymentStatus = 'failed';
@@ -958,6 +984,15 @@ exports.verifyOrderPayment = async (req, res) => {
         });
       }
       await order.save();
+      try {
+        await cancelPayoutsForOrder(order, {
+          reason: verification.failureReason || 'Online payment failed',
+          actorId: req.user._id,
+          actorRole: 'system',
+        });
+      } catch (payoutError) {
+        console.error('verifyOrderPayment payout cancel error:', payoutError.message);
+      }
     } else {
       order.paymentStatus = verification.paymentStatus || 'pending';
       await order.save();
@@ -1169,6 +1204,16 @@ exports.cancelMyOrder = async (req, res) => {
     await order.save();
     await restoreOrderStock(order);
 
+    try {
+      await cancelPayoutsForOrder(order, {
+        reason,
+        actorId: req.user._id,
+        actorRole: 'customer',
+      });
+    } catch (payoutError) {
+      console.error('cancelMyOrder payout cancel error:', payoutError.message);
+    }
+
     const refundOutcome = await processOrderCancellationRefund({
       order,
       actorUserId: req.user._id,
@@ -1332,28 +1377,109 @@ exports.updateOrderStatus = async (req, res) => {
     }
 
     const nextStatus = String(req.body?.orderStatus || '').trim().toLowerCase();
-    const validStatuses = ['placed', 'confirmed', 'packed', 'shipped', 'delivered', 'rejected', 'cancelled'];
+    const validStatuses = ['placed', 'confirmed', 'packed', 'shipped', 'delivered', 'rejected', 'cancelled', 'failed'];
     if (!validStatuses.includes(nextStatus)) {
       return res.status(400).json({ status: 'error', message: 'Invalid order status.' });
     }
 
-    const prevStatus = order.orderStatus;
+    const prevStatus = String(order.orderStatus || '').trim().toLowerCase();
     const prevPaymentStatus = order.paymentStatus;
     const note = String(req.body?.note || '').trim();
-    if (['rejected', 'cancelled'].includes(nextStatus) && !note) {
+
+    // Seller-specific order rules:
+    // - cannot update payment status
+    // - can only set: confirmed, packed, shipped, rejected (reason), failed (reason)
+    // - once shipped (in transit), seller can only mark as failed (with reason)
+    if (role === 'seller') {
+      const sellerAllowedStatuses = ['confirmed', 'packed', 'shipped', 'rejected', 'failed'];
+      if (!sellerAllowedStatuses.includes(nextStatus)) {
+        return res.status(403).json({
+          status: 'error',
+          message: 'Sellers can only set order status to Confirmed/Approved, Packed, Shipped, Rejected, or Failed.',
+        });
+      }
+      if (prevStatus === 'shipped' && nextStatus !== 'failed') {
+        return res.status(403).json({
+          status: 'error',
+          message: 'Once an order is in transit (shipped), you can only mark it as Failed with a reason.',
+        });
+      }
+      if (['delivered', 'cancelled', 'rejected', 'failed'].includes(prevStatus)) {
+        return res.status(400).json({
+          status: 'error',
+          message: `Order is already ${prevStatus} and cannot be updated by seller.`,
+        });
+      }
+    }
+
+    if (['rejected', 'cancelled', 'failed'].includes(nextStatus) && !note) {
       return res.status(400).json({
         status: 'error',
-        message: `A reason is required when ${nextStatus === 'rejected' ? 'rejecting' : 'cancelling'} an order.`,
+        message: `A reason is required when marking an order as ${nextStatus}.`,
       });
     }
     const statusNote = note || `Order marked as ${nextStatus}`;
+
+    // Optional delivery partner assignment / reassignment (doot).
+    const previousDeliveryPartnerId = order.deliveryPartnerId;
+    let deliveryPartnerChanged = false;
+    if (req.body?.deliveryPartnerId !== undefined) {
+      if (role === 'seller') {
+        const requested = String(req.body.deliveryPartnerId || '').trim();
+        const current = String(order.deliveryPartnerId || '').trim();
+        if (requested !== current) {
+          return res.status(403).json({
+            status: 'error',
+            message: 'Sellers are not allowed to assign or change the delivery partner.',
+          });
+        }
+      }
+      const rawPartnerId = String(req.body.deliveryPartnerId || '').trim();
+      if (rawPartnerId) {
+        if (!mongoose.Types.ObjectId.isValid(rawPartnerId)) {
+          return res.status(400).json({ status: 'error', message: 'Invalid delivery partner ID.' });
+        }
+        const partner = await User.findOne({ _id: rawPartnerId, roles: 'delivery_partner', isActive: true })
+          .select('name')
+          .lean();
+        if (!partner) {
+          return res.status(400).json({
+            status: 'error',
+            message: 'Selected user is not an active delivery partner.',
+          });
+        }
+        order.deliveryPartnerId = partner._id;
+        order.deliveryPartnerName = partner.name || '';
+      } else {
+        order.deliveryPartnerId = null;
+        order.deliveryPartnerName = '';
+      }
+      deliveryPartnerChanged =
+        String(previousDeliveryPartnerId || '') !== String(order.deliveryPartnerId || '');
+    }
 
     order.orderStatus = nextStatus;
     if (nextStatus === 'delivered' && !order.deliveredAt) {
       order.deliveredAt = new Date();
     }
-    if (req.body?.paymentStatus && ['pending', 'paid', 'failed', 'refunded'].includes(req.body.paymentStatus)) {
-      order.paymentStatus = req.body.paymentStatus;
+    // Sellers are not allowed to update payment status.
+    if (role !== 'seller') {
+      if (req.body?.paymentStatus && ['pending', 'paid', 'failed', 'refunded'].includes(req.body.paymentStatus)) {
+        order.paymentStatus = req.body.paymentStatus;
+      }
+    } else if (req.body?.paymentStatus !== undefined && String(req.body.paymentStatus) !== String(prevPaymentStatus)) {
+      return res.status(403).json({
+        status: 'error',
+        message: 'Sellers are not allowed to update payment status.',
+      });
+    }
+    // COD cash is collected on delivery; reflect it immediately.
+    if (
+      nextStatus === 'delivered' &&
+      order.paymentMethod === 'cod' &&
+      order.paymentStatus === 'pending'
+    ) {
+      order.paymentStatus = 'paid';
     }
 
     order.statusHistory.push({
@@ -1394,16 +1520,54 @@ exports.updateOrderStatus = async (req, res) => {
       });
     }
 
+    // Partner payout lifecycle (seller / franchise / delivery partner).
+    try {
+      if (deliveryPartnerChanged) {
+        await syncDeliveryPartnerPayout({
+          order,
+          previousPartnerId: previousDeliveryPartnerId,
+          actorId: req.user._id,
+          actorRole: role,
+        });
+      } else if (!['cancelled', 'rejected', 'failed'].includes(nextStatus)) {
+        await ensurePayoutEntriesForOrder(order, {
+          actorId: req.user._id,
+          actorRole: role,
+        });
+      }
+
+      if (nextStatus === 'delivered') {
+        await handleOrderDelivered(order, { actorId: req.user._id, actorRole: role });
+        await order.save();
+      }
+
+      if (['rejected', 'cancelled', 'failed'].includes(nextStatus)) {
+        await cancelPayoutsForOrder(order, {
+          reason: statusNote,
+          actorId: req.user._id,
+          actorRole: role,
+        });
+      }
+    } catch (payoutError) {
+      console.error('updateOrderStatus payout hook error:', payoutError.message);
+    }
+
     let refundOutcome = { handled: false };
     if (
-      ['rejected', 'cancelled'].includes(nextStatus) &&
-      !['rejected', 'cancelled'].includes(prevStatus)
+      ['rejected', 'cancelled', 'failed'].includes(nextStatus) &&
+      !['rejected', 'cancelled', 'failed'].includes(prevStatus)
     ) {
       await restoreOrderStock(order);
+      const reasonPrefix =
+        nextStatus === 'rejected'
+          ? 'Order rejection refund'
+          : nextStatus === 'failed'
+            ? 'Order failed refund'
+            : 'Order cancellation refund';
       refundOutcome = await processOrderCancellationRefund({
         order,
         actorUserId: req.user._id,
-        reasonPrefix: nextStatus === 'rejected' ? 'Order rejection refund' : 'Order cancellation refund',
+        reasonPrefix,
       });
     }
 

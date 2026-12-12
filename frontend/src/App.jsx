@@ -307,6 +307,19 @@ function parseHash(hash) {
       paymentRecordId: parts[1] || 'new',
     };
   }
+  if (clean.startsWith('my-payment/')) {
+    return {
+      tab: 'my-payment',
+      menuId: null,
+      userId: null,
+      roleId: null,
+      hubId: null,
+      shippingModeId: null,
+      unitId: null,
+      categoryId: null,
+      payoutId: parts[1] || '',
+    };
+  }
   if (clean.startsWith('offer/')) {
     return {
       tab: 'offer',
@@ -461,7 +474,7 @@ function AppContent() {
 
     // Dashboard detail sub-pages (users, hubs, roles, shipping modes) also get
     // their own deep links so they can be shared/bookmarked and survive reload.
-    const detailPrefixes = ['home?previewHomepage=', 'home?previewHeaderMenu=', 'user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/', 'units/', 'categories/', 'catalog/', 'search', 'products/', 'product/', 'seller/', 'checkout/', 'order-payment/', 'wallet-payment/', 'admin-order/', 'admin-return/', 'commission/', 'gst/', 'offer/', 'coupon/', 'payment-record/'];
+    const detailPrefixes = ['home?previewHomepage=', 'home?previewHeaderMenu=', 'user-details/', 'regional-hub/', 'role-faqs/', 'role-videos/', 'shipping-mode/', 'units/', 'categories/', 'catalog/', 'search', 'products/', 'product/', 'seller/', 'checkout/', 'order-payment/', 'wallet-payment/', 'admin-order/', 'admin-return/', 'commission/', 'gst/', 'offer/', 'coupon/', 'payment-record/', 'my-payment/'];
     if (typeof tab === 'string' && detailPrefixes.some((prefix) => tab.startsWith(prefix))) {
       const nextInfo = parseHash(`#${tab}`);
       setRouteInfo(nextInfo);
@@ -488,7 +501,7 @@ function AppContent() {
   };
 
   // Header role switcher handler
-  const isDashboardRouteView = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'commission', 'gst', 'offer', 'coupon', 'payment-record'].includes(activeTab);
+  const isDashboardRouteView = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'commission', 'gst', 'offer', 'coupon', 'payment-record', 'my-payment'].includes(activeTab);
   // On retail storefront pages the effective portal is "customer", even if the
   // user has a management role selected in state (so the switcher reflects the
   // page they're actually on and can jump to the management portal in one click).
@@ -557,7 +570,7 @@ function AppContent() {
       }
     }
 
-    const isDashboardRoute = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'admin-order', 'admin-return', 'commission', 'gst', 'offer', 'coupon'].includes(activeTab);
+    const isDashboardRoute = ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'admin-order', 'admin-return', 'commission', 'gst', 'offer', 'coupon', 'payment-record', 'my-payment'].includes(activeTab);
 
     // If not logged in and attempting to access dashboard or governance pages, redirect to login
     if (!user && isDashboardRoute) {
@@ -588,7 +601,7 @@ function AppContent() {
 
   // Update Page Title and Meta Tags based on active view
   useEffect(() => {
-    if (['profile', 'login', 'page', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'units', 'category-detail', 'commission', 'gst', 'offer', 'coupon', 'payment-record', 'my-addresses', 'my-wallet', 'update-profile', 'my-tickets', 'my-faqs', 'my-videos', 'search'].includes(activeTab)) return;
+    if (['profile', 'login', 'page', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'units', 'category-detail', 'commission', 'gst', 'offer', 'coupon', 'payment-record', 'my-payment', 'my-addresses', 'my-wallet', 'update-profile', 'my-tickets', 'my-faqs', 'my-videos', 'search'].includes(activeTab)) return;
 
     const titles = {
       home: 'Home',
@@ -1066,7 +1079,7 @@ function AppContent() {
               toast.info('You have been signed out.');
             }}
           />
-        ) : ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'products', 'admin-order', 'admin-return', 'commission', 'gst', 'offer', 'coupon', 'payment-record'].includes(activeTab) ? (
+        ) : ['dashboard', 'user-details', 'regional-hub', 'role-faqs', 'role-videos', 'shipping-mode', 'units', 'category-detail', 'products', 'admin-order', 'admin-return', 'commission', 'gst', 'offer', 'coupon', 'payment-record', 'my-payment'].includes(activeTab) ? (
           <DashboardPage
             onNavigate={navigateTo}
             viewingMenuId={activeTab === 'dashboard' ? routeInfo.menuId || null : null}
@@ -1083,6 +1096,7 @@ function AppContent() {
             viewingOfferId={activeTab === 'offer' ? routeInfo.offerId : null}
             viewingCouponId={activeTab === 'coupon' ? routeInfo.couponId : null}
             viewingPaymentRecordId={activeTab === 'payment-record' ? routeInfo.paymentRecordId : null}
+            viewingPayoutId={activeTab === 'my-payment' ? routeInfo.payoutId : null}
             viewingRoleContent={
               activeTab === 'role-faqs'
                 ? { mode: 'faqs', roleId: routeInfo.roleId }

@@ -5,6 +5,8 @@ const {
   getUserById,
   createUser,
   updateUser,
+  updateUserPassword,
+  verifyUserContact,
   toggleBanUser,
   updateUserRoles,
   updateUserStates,
@@ -57,12 +59,17 @@ const USER_MGMT_ROLES = [
   'customer_support_agent',
 ];
 
+// Password reset RBAC: Super Admin, Admin, and Customer Support Manager only
+const USER_PASSWORD_ROLES = ['super_admin', 'admin', 'customer_support_manager'];
+
 router.get('/', restrictTo(...USER_MGMT_ROLES), getUsers);
 router.get('/:id', restrictTo(...USER_MGMT_ROLES), getUserById);
 router.post('/', restrictTo(...USER_MGMT_ROLES), createUser);
 router.put('/:id', restrictTo(...USER_MGMT_ROLES), updateUser);
 router.patch('/:id/ban', restrictTo(...USER_MGMT_ROLES), toggleBanUser);
 router.patch('/:id/roles', restrictTo(...USER_MGMT_ROLES), updateUserRoles);
+router.patch('/:id/password', restrictTo(...USER_PASSWORD_ROLES), updateUserPassword);
+router.patch('/:id/verify', restrictTo(...USER_PASSWORD_ROLES), verifyUserContact);
 router.put('/:id/states', restrictTo(...USER_MGMT_ROLES), updateUserStates);
 router.put('/:id/districts', restrictTo(...USER_MGMT_ROLES), updateUserDistricts);
 router.put('/:id/seller-areas', restrictTo(...USER_MGMT_ROLES), updateSellerAreas);

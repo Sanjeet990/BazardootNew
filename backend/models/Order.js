@@ -66,6 +66,22 @@ const OrderSchema = new mongoose.Schema(
       index: true,
     },
     franchiseName: { type: String, trim: true, default: '' },
+    // Delivery partner (doot) assigned to fulfil this order. Their commission
+    // payout is created when they are assigned and becomes eligible after delivery.
+    deliveryPartnerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+      index: true,
+    },
+    deliveryPartnerName: { type: String, trim: true, default: '' },
+    // Earliest date the partner payouts for this order become payable
+    // (deliveredAt + return window + 3 day cooling-off period).
+    payoutEligibleAt: { type: Date, default: null, index: true },
+    payoutsReleasedAt: { type: Date, default: null },
+    // When an admin releases payout early, the return window is closed for the customer.
+    payoutReleasedEarlyAt: { type: Date, default: null },
+    payoutReleasedEarlyBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     isQuickOrder: { type: Boolean, default: false },
     items: { type: [OrderItemSchema], required: true },
 

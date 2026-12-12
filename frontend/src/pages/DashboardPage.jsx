@@ -37,6 +37,7 @@ import {
   X,
   Menu,
   Lock,
+  KeyRound,
   RefreshCw,
   PhoneCall,
   FileText,
@@ -75,6 +76,7 @@ import { ROLE_CONFIG } from '../components/RoleSelectorModal';
 import ConfirmDeleteModal from '../components/ConfirmDeleteModal';
 import ConfirmBanModal from '../components/ConfirmBanModal';
 import { UserFormModal, ManageUserRolesModal } from '../components/UserModals';
+import UserChangePasswordModal from '../components/UserChangePasswordModal';
 import { RoleFormModal, RoleDocumentSettingsModal } from '../components/RoleModals';
 import { DocumentTypeFormModal } from '../components/DocumentTypeModals';
 import { ManageStatesModal, ManageDistrictsModal, ManageSellerAreasModal } from '../components/JurisdictionModals';
@@ -103,6 +105,10 @@ import OrderWalletSettingsPage from './OrderWalletSettingsPage';
 import AdminPaymentsPage from './AdminPaymentsPage';
 import AdminPaymentRecordsPage from './AdminPaymentRecordsPage';
 import PaymentRecordFormPage from './PaymentRecordFormPage';
+import MyPaymentsPage from './MyPaymentsPage';
+import PayoutDetailsPage from './PayoutDetailsPage';
+import OperationsOverviewPage from './OperationsOverviewPage';
+import PayoutAuditTrailPage from './PayoutAuditTrailPage';
 import AdminOrdersPage from './AdminOrdersPage';
 import AdminOrderDetailsPage from './AdminOrderDetailsPage';
 import AdminReturnsPage from './AdminReturnsPage';
@@ -392,13 +398,21 @@ const MENU_SCHEMA = [
   {
     category: 'Payments',
     id: 'payments_section',
-    roles: ['super_admin', 'admin'],
+    roles: ['super_admin', 'admin', 'customer_support_manager', 'seller', 'franchise', 'delivery_partner'],
     items: [
+      {
+        id: 'my_payments',
+        label: 'My Payments',
+        icon: Wallet,
+        roles: ['seller', 'franchise', 'delivery_partner'],
+        strictRoles: true,
+        breadcrumb: ['Dashboard', 'Payments', 'My Payments'],
+      },
       {
         id: 'payments_to_pay',
         label: 'To Pay',
         icon: ArrowUpRight,
-        roles: ['super_admin', 'admin'],
+        roles: ['super_admin', 'admin', 'customer_support_manager'],
         breadcrumb: ['Dashboard', 'Payments', 'To Pay'],
       },
       {
@@ -414,6 +428,13 @@ const MENU_SCHEMA = [
         icon: BookOpen,
         roles: ['super_admin', 'admin'],
         breadcrumb: ['Dashboard', 'Payments', 'Records'],
+      },
+      {
+        id: 'payout_audit',
+        label: 'Audit Trail',
+        icon: ShieldCheck,
+        roles: ['super_admin', 'admin', 'customer_support_manager'],
+        breadcrumb: ['Dashboard', 'Payments', 'Audit Trail'],
       },
     ],
   },
@@ -508,8 +529,13 @@ function canAccessMenu(menuId, role) {
   if (!menuId) return false;
   const match = findMenuItem(menuId);
   if (!match) return false;
-  const allows = (roles) => !roles || roles.includes('*') || role === 'super_admin' || roles.includes(role);
-  return allows(match.category.roles) && allows(match.item.roles);
+  const allows = (roles, strictRoles = false) => {
+    if (!roles || roles.includes('*')) return true;
+    if (strictRoles) return roles.includes(role);
+    if (role === 'super_admin') return true;
+    return roles.includes(role);
+  };
+  return allows(match.category.roles, false) && allows(match.item.roles, Boolean(match.item.strictRoles));
 }
 
 export default function DashboardPage({
@@ -529,9 +555,18 @@ export default function DashboardPage({
   viewingOfferId = null,
   viewingCouponId = null,
   viewingPaymentRecordId = null,
+  viewingPayoutId = null,
 }) {
   const { user, activeRole, switchRole, logout } = useAuth();
   const { theme, setTheme } = useTheme();
+
+  // "Change Password" row action is only available to Admin / Super Admin / technical Support Manager
+  const currentUserRoles = user?.roles?.length ? user.roles : activeRole ? [activeRole] : [];
+  const canChangeUserPassword = Boolean(
+    currentUserRoles.includes('super_admin') ||
+      currentUserRoles.includes('admin') ||
+      currentUserRoles.includes('customer_support_manager')
+  );
 
   // Selected User ID when viewing user details within dashboard
   const [selectedUserId, setSelectedUserId] = useState(viewingUserId);
@@ -571,6 +606,8 @@ export default function DashboardPage({
   // Selected Payment Record ID ('new' or ObjectId) when viewing/adding/editing the passbook
   const [selectedPaymentRecordId, setSelectedPaymentRecordId] = useState(viewingPaymentRecordId);
   const [paymentRecordInitialMode, setPaymentRecordInitialMode] = useState('view');
+  // Selected partner payout ID when viewing My Payments details
+  const [selectedPayoutId, setSelectedPayoutId] = useState(viewingPayoutId);
 
   useEffect(() => {
     setSelectedUserId(viewingUserId);
@@ -746,9 +783,26 @@ export default function DashboardPage({
       setSelectedCategoryId(null);
       setSelectedOfferId(null);
       setSelectedCouponId(null);
+      setSelectedPayoutId(null);
       setActiveMenuId('payment_records');
     }
   }, [viewingPaymentRecordId]);
+
+  useEffect(() => {
+    setSelectedPayoutId(viewingPayoutId);
+    if (viewingPayoutId) {
+      setSelectedUserId(null);
+      setSelectedHubId(null);
+      setSelectedRoleContent(null);
+      setSelectedShippingModeId(null);
+      setSelectedUnitId(null);
+      setSelectedCategoryId(null);
+      setSelectedOfferId(null);
+      setSelectedCouponId(null);
+      setSelectedPaymentRecordId(null);
+      setActiveMenuId('my_payments');
+    }
+  }, [viewingPayoutId]);
 
   // STRICT RBAC & ROUTE GUARD:
   // If user is operating under the customer role, they cannot access the operations dashboard.
@@ -780,11 +834,17 @@ export default function DashboardPage({
     if (viewingOfferId) return 'offers';
     if (viewingCouponId) return 'coupons';
     if (viewingPaymentRecordId) return 'payment_records';
+    if (viewingPayoutId) return 'my_payments';
     if (dashboardTarget?.menuId && canAccessMenu(dashboardTarget.menuId, activeRole)) {
       return dashboardTarget.menuId;
     }
     if (viewingMenuId && canAccessMenu(viewingMenuId, activeRole)) {
       return viewingMenuId;
+    }
+    // Partner roles (seller / franchise / delivery partner) land on their own
+    // "My Payments" panel after login.
+    if (['seller', 'franchise', 'delivery_partner'].includes(activeRole) && canAccessMenu('my_payments', activeRole)) {
+      return 'my_payments';
     }
     return 'overview';
   });
@@ -823,7 +883,7 @@ export default function DashboardPage({
   // Keep the hash in sync with the active menu so the address bar always shows
   // a shareable link for the current page (normalizes legacy "#dashboard").
   useEffect(() => {
-    if (selectedUserId || selectedHubId || selectedRoleContent || selectedShippingModeId || selectedUnitId || selectedCategoryId || selectedProductId || selectedOrderId || selectedReturnId || selectedCommissionId || selectedGstId || selectedOfferId || selectedCouponId || selectedPaymentRecordId) return;
+    if (selectedUserId || selectedHubId || selectedRoleContent || selectedShippingModeId || selectedUnitId || selectedCategoryId || selectedProductId || selectedOrderId || selectedReturnId || selectedCommissionId || selectedGstId || selectedOfferId || selectedCouponId || selectedPaymentRecordId || selectedPayoutId) return;
     if (!activeMenuId) return;
     if (viewingMenuId && viewingMenuId !== activeMenuId && canAccessMenu(viewingMenuId, activeRole)) {
       return;
@@ -849,6 +909,7 @@ export default function DashboardPage({
     selectedOfferId,
     selectedCouponId,
     selectedPaymentRecordId,
+    selectedPayoutId,
     onNavigate,
   ]);
 
@@ -868,8 +929,11 @@ export default function DashboardPage({
   // Strict Zero-Trust UI: Evaluates which menu items are authorized for the activeRole.
   // If an entire category has 0 accessible items, that category is completely hidden!
   const hasRolePermission = useCallback(
-    (allowedRoles) => {
+    (allowedRoles, options = {}) => {
       if (!allowedRoles || allowedRoles.includes('*')) return true;
+      // Some items (e.g. "My Payments") are intentionally restricted to
+      // specific operational roles and must not be surfaced to super_admin.
+      if (options.strictRoles) return allowedRoles.includes(activeRole);
       if (activeRole === 'super_admin') return true;
       return allowedRoles.includes(activeRole);
     },
@@ -884,7 +948,9 @@ export default function DashboardPage({
       }
 
       // Filter category items by RBAC and text search
-      const authorizedItems = cat.items.filter((item) => hasRolePermission(item.roles));
+      const authorizedItems = cat.items.filter((item) =>
+        hasRolePermission(item.roles, { strictRoles: Boolean(item.strictRoles) })
+      );
       const searchedItems = authorizedItems.filter((item) =>
         item.label.toLowerCase().includes(menuFilter.toLowerCase())
       );
@@ -959,6 +1025,8 @@ export default function DashboardPage({
   const [userToDelete, setUserToDelete] = useState(null);
   const [userBanModalOpen, setUserBanModalOpen] = useState(false);
   const [userToBan, setUserToBan] = useState(null);
+  const [userToChangePassword, setUserToChangePassword] = useState(null);
+  const [userChangePasswordModalOpen, setUserChangePasswordModalOpen] = useState(false);
   const [userBanLoading, setUserBanLoading] = useState(false);
   const [userActionMenuId, setUserActionMenuId] = useState(null);
   const [incompletePopoverId, setIncompletePopoverId] = useState(null);
@@ -1604,6 +1672,19 @@ export default function DashboardPage({
                                     <ShieldCheck className="w-3.5 h-3.5 text-indigo-500" />
                                     <span>Manage Roles</span>
                                   </button>
+                                  {canChangeUserPassword && (
+                                    <button
+                                      onClick={() => {
+                                        setUserToChangePassword(u);
+                                        setUserChangePasswordModalOpen(true);
+                                        setUserActionMenuId(null);
+                                      }}
+                                      className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                    >
+                                      <KeyRound className="w-3.5 h-3.5 text-sky-500" />
+                                      <span>Change Password</span>
+                                    </button>
+                                  )}
                                   {u.roles?.includes('spm') && (
                                     <button
                                       onClick={() => {
@@ -1966,6 +2047,20 @@ export default function DashboardPage({
                                         <ShieldCheck className="w-3.5 h-3.5 text-indigo-500" />
                                         <span>Manage Roles</span>
                                       </button>
+
+                                      {canChangeUserPassword && (
+                                        <button
+                                          onClick={() => {
+                                            setUserToChangePassword(u);
+                                            setUserChangePasswordModalOpen(true);
+                                            setUserActionMenuId(null);
+                                          }}
+                                          className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                        >
+                                          <KeyRound className="w-3.5 h-3.5 text-sky-500" />
+                                          <span>Change Password</span>
+                                        </button>
+                                      )}
 
                                       {/* SPM: Manage States Option */}
                                       {u.roles?.includes('spm') && (
@@ -2813,41 +2908,13 @@ export default function DashboardPage({
         {/* CONTENT VIEW 3: OVERVIEW / KPI SUMMARY                   */}
         {/* ======================================================== */}
         {activeMenuId === 'overview' && (
-          <div className="space-y-6 flex-1">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                { label: 'Platform Revenue', val: '₹4,82,500', icon: DollarSign, color: 'text-emerald-500', change: '+14.2% MoM' },
-                { label: 'Active Users', val: '1,420', icon: Users, color: 'text-sky-500', change: 'Online & Verified' },
-                { label: 'Franchise Hubs', val: '18 Hubs', icon: Building2, color: 'text-indigo-500', change: 'All Active' },
-                { label: 'Fulfillment SLA', val: '98.6%', icon: TrendingUp, color: 'text-purple-500', change: 'Target 95%' },
-              ].map((stat, idx) => {
-                const Icon = stat.icon;
-                return (
-                  <div key={idx} className="bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 shadow-sm space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{stat.label}</span>
-                      <Icon className={`w-4 h-4 ${stat.color}`} />
-                    </div>
-                    <div className="text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-                      {stat.val}
-                    </div>
-                    <div className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                      {stat.change}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="p-6 bg-slate-50/70 dark:bg-slate-800/40 rounded-3xl border border-slate-200/80 dark:border-slate-800 space-y-3">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                Quick Portal Navigation
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Use the left-hand navigation pane to filter and navigate across authorized modules. If you have administrative privileges, explore <span className="font-semibold text-sky-600 dark:text-sky-400">User Management</span> to inspect registered accounts, assign jurisdictional roles, ban abusive sessions, or manage role hierarchies.
-              </p>
-            </div>
-          </div>
+          <OperationsOverviewPage
+            onNavigateToPay={() => {
+              setSelectedPayoutId(null);
+              setActiveMenuId('payments_to_pay');
+              onNavigate?.('dashboard/payments_to_pay', true);
+            }}
+          />
         )}
 
         {/* ======================================================== */}
@@ -3165,6 +3232,31 @@ export default function DashboardPage({
           !selectedReturnId &&
           activeMenuId === 'order_wallet_settings' && <OrderWalletSettingsPage />}
 
+        {/* ======================================================== */}
+        {/* CONTENT VIEW: MY PAYMENTS (SELLER / FRANCHISE / DOOT)     */}
+        {/* ======================================================== */}
+        {!selectedPayoutId && activeMenuId === 'my_payments' && (
+          <MyPaymentsPage
+            onOpenPayout={(payoutId) => {
+              setSelectedPayoutId(payoutId);
+              onNavigate?.(`my-payment/${payoutId}`);
+            }}
+          />
+        )}
+
+        {selectedPayoutId && (
+          <PayoutDetailsPage
+            payoutId={selectedPayoutId}
+            onBack={() => {
+              setSelectedPayoutId(null);
+              const backMenu = ['seller', 'franchise', 'delivery_partner'].includes(activeRole)
+                ? 'dashboard/my_payments'
+                : 'dashboard/payments_to_pay';
+              onNavigate?.(backMenu, true);
+            }}
+          />
+        )}
+
         {!selectedUserId &&
           !selectedRoleContent &&
           !selectedHubId &&
@@ -3174,12 +3266,31 @@ export default function DashboardPage({
           !selectedProductId &&
           !selectedOrderId &&
           !selectedReturnId &&
+          !selectedPayoutId &&
+          activeMenuId === 'payout_audit' && (
+            <PayoutAuditTrailPage />
+          )}
+
+        {!selectedUserId &&
+          !selectedRoleContent &&
+          !selectedHubId &&
+          !selectedShippingModeId &&
+          !selectedUnitId &&
+          !selectedCategoryId &&
+          !selectedProductId &&
+          !selectedOrderId &&
+          !selectedReturnId &&
+          !selectedPayoutId &&
           (activeMenuId === 'payments_to_pay' || activeMenuId === 'payments_to_receive') && (
             <AdminPaymentsPage
               direction={activeMenuId === 'payments_to_receive' ? 'to_receive' : 'to_pay'}
               onOpenOrder={(oId) => {
                 setSelectedOrderId(oId);
                 onNavigate?.(`admin-order/${oId}`);
+              }}
+              onOpenPayout={(payoutId) => {
+                setSelectedPayoutId(payoutId);
+                onNavigate?.(`my-payment/${payoutId}`);
               }}
             />
           )}
@@ -3833,6 +3944,19 @@ export default function DashboardPage({
           setUserForRoles(null);
         }}
         onSuccess={fetchUsers}
+      />
+
+      {/* 4b. Change Password Modal (Admin / Super Admin / technical Support Manager) */}
+      <UserChangePasswordModal
+        isOpen={userChangePasswordModalOpen}
+        user={userToChangePassword}
+        onClose={() => {
+          setUserChangePasswordModalOpen(false);
+          setUserToChangePassword(null);
+        }}
+        onSuccess={() => {
+          fetchUsers();
+        }}
       />
 
       {/* 5. Add / Edit Role Modal */}

@@ -13,20 +13,56 @@ import {
   Save,
   Printer,
   QrCode,
+  Bike,
+  Wallet,
+  AlertTriangle,
 } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { toast } from 'react-toastify';
+import { useAuth } from '../atoms/authAtom';
 import apiClient from '../utils/apiClient';
 import PaymentGatewayLogo from '../components/PaymentGatewayLogo';
 import { setPageMeta } from '../utils/seo';
 import { printOrderInvoice, printPackingLabel } from '../utils/orderPrint';
 
 export default function AdminOrderDetailsPage({ orderId, onBack }) {
+  const { user, activeRole } = useAuth();
+  const role = activeRole || (user?.roles?.includes('super_admin') ? 'super_admin' : user?.roles?.[0]) || '';
+  const isSeller = role === 'seller';
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [nextStatus, setNextStatus] = useState('placed');
   const [paymentStatus, setPaymentStatus] = useState('pending');
   const [statusNote, setStatusNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deliveryPartners, setDeliveryPartners] = useState([]);
+  const [selectedDeliveryPartnerId, setSelectedDeliveryPartnerId] = useState('');
+  const [releaseConfirmOpen, setReleaseConfirmOpen] = useState(false);
+  const [releasingPayout, setReleasingPayout] = useState(false);
+
+  const loadDeliveryPartners = useCallback(async () => {
+    try {
+      const res = await apiClient.get('/api/users', {
+        params: { role: 'delivery_partner', limit: 100, search: '' },
+      });
+      const payload = res.data?.data;
+      const list = Array.isArray(payload)
+        ? payload
+        : Array.isArray(payload?.users)
+          ? payload.users
+          : [];
+      setDeliveryPartners(list.filter((p) => p.isActive !== false));
+    } catch (err) {
+      // Non-fatal: the order can still be updated without assigning a partner.
+      console.error('loadDeliveryPartners error:', err.message);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadDeliveryPartners();
+  }, [loadDeliveryPartners]);
+
+  const canManagePayoutRelease = ['super_admin', 'admin', 'customer_support_manager'].includes(role);
 
   const loadOrder = useCallback(async () => {
     setLoading(true);
@@ -35,8 +71,18 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
       const o = res.data?.data;
       setOrder(o);
       if (o) {
-        setNextStatus(o.orderStatus || 'placed');
+        const loadedStatus = o.orderStatus || 'placed';
+        const isSellerRole = role === 'seller';
+        const sellerAllowed = ['confirmed', 'packed', 'shipped', 'rejected', 'failed'];
+        if (isSellerRole) {
+          if (loadedStatus === 'shipped') setNextStatus('failed');
+          else if (sellerAllowed.includes(loadedStatus)) setNextStatus(loadedStatus);
+          else setNextStatus('confirmed');
+        } else {
+          setNextStatus(loadedStatus);
+        }
         setPaymentStatus(o.paymentStatus || 'pending');
+        setSelectedDeliveryPartnerId(o.deliveryPartnerId ? String(o.deliveryPartnerId) : '');
         setPageMeta({
           title: `Bazardoot - Order ${o.orderNumber}`,
           description: `View and manage order ${o.orderNumber}.`,
@@ -54,10 +100,25 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
     loadOrder();
   }, [loadOrder]);
 
+  const handleReleasePayoutEarly = async () => {
+    if (!order?._id) return;
+    setReleasingPayout(true);
+    try {
+      const res = await apiClient.post(`/api/payouts/release-order/${order._id}`);
+      toast.success(res.data?.message || 'Payout released early.');
+      setReleaseConfirmOpen(false);
+      await loadOrder();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to release payout early.');
+    } finally {
+      setReleasingPayout(false);
+    }
+  };
+
   const handleUpdateStatus = async (overrideStatus = null) => {
     const targetStatus = overrideStatus || nextStatus;
-    if (['rejected', 'cancelled'].includes(String(targetStatus)) && !statusNote.trim()) {
-      toast.error(`Please enter a reason before ${targetStatus === 'rejected' ? 'rejecting' : 'cancelling'} this order.`);
+    if (['rejected', 'cancelled', 'failed'].includes(String(targetStatus)) && !statusNote.trim()) {
+      toast.error(`Please enter a reason before marking this order as ${targetStatus}.`);
       return;
     }
     setSaving(true);
@@ -66,6 +127,7 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
         orderStatus: targetStatus,
         paymentStatus,
         note: statusNote.trim(),
+        deliveryPartnerId: selectedDeliveryPartnerId || '',
       });
       toast.success(res.data?.message || 'Order status updated.');
       setStatusNote('');
@@ -155,7 +217,7 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
             <QrCode className="w-3.5 h-3.5" />
             <span>Print Label (QR)</span>
           </button>
-          {order.orderStatus === 'placed' && (
+          {order.orderStatus === 'placed' && !(isSeller && order.orderStatus === 'shipped') && (
             <button
               type="button"
               disabled={saving}
@@ -166,7 +228,8 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
               <span>Approve</span>
             </button>
           )}
-          {!['rejected', 'delivered', 'cancelled', 'failed'].includes(order.orderStatus) && (
+          {!['rejected', 'delivered', 'cancelled', 'failed'].includes(order.orderStatus) &&
+            !(isSeller && order.orderStatus === 'shipped') && (
             <button
               type="button"
               disabled={saving}
@@ -176,6 +239,11 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
               <XCircle className="w-3.5 h-3.5" />
               <span>Reject</span>
             </button>
+          )}
+          {isSeller && order.orderStatus === 'shipped' && (
+            <p className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
+              In transit: you can only mark this order as Failed (with reason).
+            </p>
           )}
         </div>
       </div>
@@ -329,56 +397,115 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-800 pb-2">
               Update Order Status
             </h3>
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Order Status
-              </label>
-              <select
-                value={nextStatus}
-                onChange={(e) => setNextStatus(e.target.value)}
-                className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white"
-              >
-                <option value="payment_pending">Payment Pending</option>
-                <option value="placed">Placed</option>
-                <option value="confirmed">Confirmed / Approved</option>
-                <option value="packed">Packed</option>
-                <option value="shipped">Shipped</option>
-                <option value="delivered">Delivered</option>
-                <option value="rejected">Rejected</option>
-                <option value="failed">Failed</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Payment Status
-              </label>
-              <select
-                value={paymentStatus}
-                onChange={(e) => setPaymentStatus(e.target.value)}
-                className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white"
-              >
-                <option value="pending">Pending</option>
-                <option value="paid">Paid</option>
-                <option value="failed">Failed</option>
-                <option value="refunded">Refunded</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                Status Note (Sent to Customer) {['rejected', 'cancelled'].includes(String(nextStatus)) ? <span className="text-rose-500">*</span> : null}
-              </label>
-              <textarea
-                rows={2}
-                value={statusNote}
-                onChange={(e) => setStatusNote(e.target.value)}
-                placeholder={['rejected', 'cancelled'].includes(String(nextStatus)) ? 'Reason is required for rejection/cancellation...' : 'e.g., Dispatched via courier...'}
-                className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white"
-              />
-              {['rejected', 'cancelled'].includes(String(nextStatus)) && !statusNote.trim() && (
-                <p className="mt-1 text-[11px] text-rose-500">Reason is required and will be sent to the customer.</p>
-              )}
-            </div>
+            {(() => {
+              const sellerShippedLock = isSeller && String(order.orderStatus) === 'shipped';
+              const reasonRequired = ['rejected', 'cancelled', 'failed'].includes(String(nextStatus));
+              const statusOptions = isSeller
+                ? (sellerShippedLock
+                    ? [{ value: 'failed', label: 'Failed' }]
+                    : [
+                        { value: 'confirmed', label: 'Confirmed / Approved' },
+                        { value: 'packed', label: 'Packed' },
+                        { value: 'shipped', label: 'Shipped' },
+                        { value: 'rejected', label: 'Rejected' },
+                        { value: 'failed', label: 'Failed' },
+                      ])
+                : [
+                    { value: 'payment_pending', label: 'Payment Pending' },
+                    { value: 'placed', label: 'Placed' },
+                    { value: 'confirmed', label: 'Confirmed / Approved' },
+                    { value: 'packed', label: 'Packed' },
+                    { value: 'shipped', label: 'Shipped' },
+                    { value: 'delivered', label: 'Delivered' },
+                    { value: 'rejected', label: 'Rejected' },
+                    { value: 'failed', label: 'Failed' },
+                    { value: 'cancelled', label: 'Cancelled' },
+                  ];
+              return (
+                <>
+                  {sellerShippedLock && (
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 rounded-xl px-3 py-2">
+                      This order is in transit (shipped). As a seller, you can only mark it as Failed with a reason.
+                    </p>
+                  )}
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                      Order Status
+                    </label>
+                    <select
+                      value={nextStatus}
+                      onChange={(e) => setNextStatus(e.target.value)}
+                      className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    >
+                      {statusOptions.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
+                    </select>
+                    {isSeller && !sellerShippedLock && (
+                      <p className="mt-1 text-[10px] text-slate-400">
+                        Sellers can set: Confirmed/Approved, Packed, Shipped, Rejected, or Failed.
+                      </p>
+                    )}
+                  </div>
+
+                  {!isSeller && (
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                        Payment Status
+                      </label>
+                      <select
+                        value={paymentStatus}
+                        onChange={(e) => setPaymentStatus(e.target.value)}
+                        className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                      >
+                        <option value="pending">Pending</option>
+                        <option value="paid">Paid</option>
+                        <option value="failed">Failed</option>
+                        <option value="refunded">Refunded</option>
+                      </select>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                      Status Note (Sent to Customer) {reasonRequired ? <span className="text-rose-500">*</span> : null}
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={statusNote}
+                      onChange={(e) => setStatusNote(e.target.value)}
+                      placeholder={reasonRequired ? 'Reason is required...' : 'e.g., Dispatched via courier...'}
+                      className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    />
+                    {reasonRequired && !statusNote.trim() && (
+                      <p className="mt-1 text-[11px] text-rose-500">Reason is required and will be sent to the customer.</p>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
+            {!isSeller && (
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                  Assign Delivery Partner
+                </label>
+                <select
+                  value={selectedDeliveryPartnerId}
+                  onChange={(e) => setSelectedDeliveryPartnerId(e.target.value)}
+                  className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                >
+                  <option value="">Unassigned</option>
+                  {deliveryPartners.map((partner) => (
+                    <option key={partner._id} value={partner._id}>
+                      {partner.name || partner.email || partner.mobile}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[10px] text-slate-400">
+                  The assigned partner earns the configured delivery commission once the order is delivered.
+                </p>
+              </div>
+            )}
             <button
               type="button"
               disabled={saving}
@@ -389,6 +516,58 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
               <span>{saving ? 'Updating...' : 'Save Status Update'}</span>
             </button>
           </div>
+
+          {/* Payout Release (Admin) */}
+          {canManagePayoutRelease && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Wallet className="w-4 h-4 text-violet-500" />
+                  Payout Release
+                </h3>
+                {order.payoutReleasedEarlyAt && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                    Released Early
+                  </span>
+                )}
+              </div>
+
+              {order.orderStatus !== 'delivered' ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Payout can be released early only after the order is delivered.
+                </p>
+              ) : order.payoutReleasedEarlyAt ? (
+                <div className="space-y-1.5">
+                  <p className="text-xs text-emerald-700 dark:text-emerald-300 font-semibold">
+                    Payout was released early. Seller/franchise/delivery partner payouts are eligible in the To Pay queue.
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Released on {new Date(order.payoutReleasedEarlyAt).toLocaleString('en-IN')}. Customer returns are disabled for this order.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Release payout now without waiting for the return window + cooling-off period. This moves eligible partner payouts to <span className="font-semibold">Processing</span> in To Pay.
+                  </p>
+                  <div className="rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 p-3">
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300 flex items-start gap-2">
+                      <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                      <span>Once released early, the customer will <strong>no longer be able to return</strong> this order.</span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setReleaseConfirmOpen(true)}
+                    className="w-full py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Wallet className="w-3.5 h-3.5" />
+                    <span>Release Payout Now</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
 
           {/* Delivery Address */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-2 text-xs">
@@ -426,6 +605,10 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
                 Franchise Zone: {order.franchiseName}
               </p>
             )}
+            <p className="text-amber-600 dark:text-amber-400 font-semibold inline-flex items-center gap-1">
+              <Bike className="w-3.5 h-3.5" />
+              Delivery Partner: {order.deliveryPartnerName || 'Unassigned'}
+            </p>
             <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center space-x-2">
               <PaymentGatewayLogo gatewayId={order.paymentMethod} name={order.paymentMethod} size="sm" />
               <span className="uppercase font-bold">
@@ -435,6 +618,54 @@ export default function AdminOrderDetailsPage({ orderId, onBack }) {
           </div>
         </div>
       </div>
+
+      {/* Release Payout Early confirmation modal */}
+      {releaseConfirmOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+            <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4 shadow-xl">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    Release payout early?
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    This will immediately move partner payouts for order{' '}
+                    <strong className="font-mono">{order?.orderNumber}</strong> to{' '}
+                    <strong>Processing</strong> (To Pay), without waiting for the return window + cooling-off period.
+                  </p>
+                  <p className="text-xs text-amber-700 dark:text-amber-300 font-semibold">
+                    The customer will no longer be able to return this order.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setReleaseConfirmOpen(false)}
+                  disabled={releasingPayout}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleReleasePayoutEarly}
+                  disabled={releasingPayout}
+                  className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Wallet className="w-3.5 h-3.5" />
+                  <span>{releasingPayout ? 'Releasing...' : 'Release Payout Now'}</span>
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

@@ -5,6 +5,7 @@ const Product = require('../models/Product');
 const User = require('../models/User');
 const { sendNotification } = require('../utils/notificationService');
 const { isPointInGeoJsonPolygon } = require('../utils/shippingResolver');
+const { adjustSellerPayoutForReturn } = require('../utils/payoutService');
 
 const RETURN_MANAGER_ROLES = [
   'super_admin',
@@ -152,6 +153,13 @@ exports.createReturnRequest = async (req, res) => {
     }
     if (order.orderStatus !== 'delivered') {
       return res.status(400).json({ status: 'error', message: 'Returns can only be requested for delivered orders.' });
+    }
+    if (order.payoutReleasedEarlyAt) {
+      return res.status(400).json({
+        status: 'error',
+        message:
+          'This order is no longer eligible for return because the payout was released early by admin.',
+      });
     }
 
     const deliveredEntry = (order.statusHistory || []).find((h) => h.status === 'delivered');
@@ -484,6 +492,23 @@ exports.updateReturnStatus = async (req, res) => {
 
     if (nextStatus === 'refunded') {
       await Order.updateOne({ _id: ret.orderId }, { $set: { paymentStatus: 'refunded' } });
+
+      // The seller bears the returned goods value and the FULL shipping charge
+      // (instead of only their configured contribution). If the payout was
+      // already settled, a recovery entry is raised for admin follow-up.
+      try {
+        const order = await Order.findById(ret.orderId);
+        if (order) {
+          await adjustSellerPayoutForReturn({
+            order,
+            ret,
+            actorId: req.user._id,
+            actorRole: role,
+          });
+        }
+      } catch (payoutError) {
+        console.error('updateReturnStatus payout adjustment error:', payoutError.message);
+      }
     }
 
     await sendNotification({

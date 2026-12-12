@@ -1072,11 +1072,128 @@ async function updateUserWalletSettings(req, res) {
   }
 }
 
+/**
+ * 14. Update User Password (admin-set new password)
+ * PATCH /api/users/:id/password
+ *
+ * Restricted to Super Admin, Admin, and Customer Support Manager.
+ * The password is hashed by the User schema pre-save hook.
+ */
+async function updateUserPassword(req, res) {
+  try {
+    const { id } = req.params;
+    const { password } = req.body;
+
+    if (!password || typeof password !== 'string' || password.length < 5) {
+      return res.status(400).json({
+        status: 'fail',
+        message: 'Password must be at least 5 characters',
+      });
+    }
+
+    const user = await User.findById(id);
+    if (!user) {
+      return res.status(404).json({
+        status: 'fail',
+        message: 'User not found',
+      });
+    }
+
+    // Assigning a new value marks the password as modified,
+    // so the pre-save hook hashes it with bcrypt (10 salt rounds).
+    user.password = password;
+    await user.save();
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'User password updated successfully',
+      data: {
+        user: {
+          _id: user._id,
+          name: user.name,
+          email: user.email,
+        },
+      },
+    });
+  } catch (error) {
+    console.error('[Update User Password Error]:', error);
+    return res.status(500).json({
+      status: 'error',
+      message: error.message || 'Failed to update user password',
+    });
+  }
+}
+
+/**
+ * 15. Mark User Email/Mobile as Verified (admin action)
+ * PATCH /api/users/:id/verify
+ *
+ * Restricted to Super Admin, Admin, and Customer Support Manager.
+ * Body: { email?: boolean, mobile?: boolean } (at least one required)
+ */
+async function verifyUserContact(req, res) {
+  try {
+    const { id } = req.params;
+    const { email, mobile } = req.body || {};
+
+    const wantsEmail = typeof email === 'boolean';
+    const wantsMobile = typeof mobile === 'boolean';
+    if (!wantsEmail && !wantsMobile) {
+      return res.status(400).json({
+        status: 'fail',
+        message: 'Provide email and/or mobile verification flag (boolean)',
+      });
+    }
+
+    const user = await User.findById(id);
+    if (!user) {
+      return res.status(404).json({
+        status: 'fail',
+        message: 'User not found',
+      });
+    }
+
+    // Handle legacy/invalid shapes (e.g. boolean) safely.
+    const current =
+      user.isVerified && typeof user.isVerified === 'object' && !Array.isArray(user.isVerified)
+        ? user.isVerified
+        : { email: false, mobile: false };
+
+    const nextVerified = {
+      email: wantsEmail ? email : Boolean(current.email),
+      mobile: wantsMobile ? mobile : Boolean(current.mobile),
+    };
+
+    user.isVerified = nextVerified;
+    user.markModified('isVerified');
+    await user.save();
+
+    return res.status(200).json({
+      status: 'success',
+      message: 'User verification status updated successfully',
+      data: {
+        user: {
+          _id: user._id,
+          isVerified: user.isVerified,
+        },
+      },
+    });
+  } catch (error) {
+    console.error('[Verify User Contact Error]:', error);
+    return res.status(500).json({
+      status: 'error',
+      message: error.message || 'Failed to update verification status',
+    });
+  }
+}
+
 module.exports = {
   getUsers,
   getUserById,
   createUser,
   updateUser,
+  updateUserPassword,
+  verifyUserContact,
   toggleBanUser,
   updateUserRoles,
   updateUserStates,

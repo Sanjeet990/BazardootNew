@@ -71,6 +71,7 @@ import RowActionsMenu from '../components/RowActionsMenu';
 export default function UserDetailsPage({ userId, onBackToDashboard }) {
   const { activeRole } = useAuth();
   const isAdmin = ['super_admin', 'admin'].includes(activeRole);
+  const canVerifyUser = ['super_admin', 'admin', 'customer_support_manager'].includes(activeRole);
   const [userData, setUserData] = useState(null);
   const [rolesMeta, setRolesMeta] = useState([]);
   const [docTypesMeta, setDocTypesMeta] = useState([]);
@@ -81,6 +82,7 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
   // Modals state
   const [editUserModalOpen, setEditUserModalOpen] = useState(false);
   const [manageRolesModalOpen, setManageRolesModalOpen] = useState(false);
+  const [verifyingField, setVerifyingField] = useState(null); // 'email' | 'mobile' | null
   const [manageStatesModalOpen, setManageStatesModalOpen] = useState(false);
   const [manageDistrictsModalOpen, setManageDistrictsModalOpen] = useState(false);
   const [manageSellerAreasModalOpen, setManageSellerAreasModalOpen] = useState(false);
@@ -183,6 +185,20 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
       toast.error(err.response?.data?.message || 'Failed to update user ban status');
     } finally {
       setBanSubmitting(false);
+    }
+  };
+
+  const handleMarkVerified = async (field) => {
+    if (!userData?._id || !['email', 'mobile'].includes(field)) return;
+    setVerifyingField(field);
+    try {
+      await apiClient.patch(`/api/users/${userData._id}/verify`, { [field]: true });
+      toast.success(`${field === 'email' ? 'Email' : 'Mobile number'} marked as verified`);
+      fetchUserDetails();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update verification status');
+    } finally {
+      setVerifyingField(null);
     }
   };
 
@@ -902,33 +918,61 @@ export default function UserDetailsPage({ userId, onBackToDashboard }) {
 
                 <div>
                   <span className="text-slate-400 font-medium">Email Address</span>
-                  <div className="flex items-center justify-between mt-0.5">
+                  <div className="flex items-center justify-between gap-2 mt-0.5">
                     <p className="font-semibold text-slate-800 dark:text-slate-200 truncate pr-2">{userData.email}</p>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider shrink-0 ${
-                        userData.isVerified?.email
-                          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
-                          : 'bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400'
-                      }`}
-                    >
-                      {userData.isVerified?.email ? 'Verified' : 'Unverified'}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                          userData.isVerified?.email
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
+                            : 'bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400'
+                        }`}
+                      >
+                        {userData.isVerified?.email ? 'Verified' : 'Unverified'}
+                      </span>
+                      {canVerifyUser && !userData.isVerified?.email && (
+                        <button
+                          type="button"
+                          onClick={() => handleMarkVerified('email')}
+                          disabled={verifyingField === 'email'}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 disabled:opacity-50"
+                          title="Mark email as verified"
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>{verifyingField === 'email' ? 'Saving...' : 'Mark verified'}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
 
                 <div>
                   <span className="text-slate-400 font-medium">Mobile Number</span>
-                  <div className="flex items-center justify-between mt-0.5">
+                  <div className="flex items-center justify-between gap-2 mt-0.5">
                     <p className="font-semibold text-slate-800 dark:text-slate-200">{userData.mobile}</p>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider shrink-0 ${
-                        userData.isVerified?.mobile
-                          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
-                          : 'bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400'
-                      }`}
-                    >
-                      {userData.isVerified?.mobile ? 'Verified' : 'Unverified'}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                          userData.isVerified?.mobile
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
+                            : 'bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400'
+                        }`}
+                      >
+                        {userData.isVerified?.mobile ? 'Verified' : 'Unverified'}
+                      </span>
+                      {canVerifyUser && !userData.isVerified?.mobile && (
+                        <button
+                          type="button"
+                          onClick={() => handleMarkVerified('mobile')}
+                          disabled={verifyingField === 'mobile'}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 disabled:opacity-50"
+                          title="Mark mobile as verified"
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>{verifyingField === 'mobile' ? 'Saving...' : 'Mark verified'}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
 

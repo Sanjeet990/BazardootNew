@@ -191,6 +191,7 @@ function startWorker() {
   const walletRoute = require('./route/walletRoute');
   const paymentEntryRoute = require('./route/paymentEntryRoute');
   const paymentRecordRoute = require('./route/paymentRecordRoute');
+  const payoutRoute = require('./route/payoutRoute');
 
   app.use('/api/health', healthRoute);
   app.use('/api/auth', authRoute);
@@ -223,6 +224,7 @@ function startWorker() {
   app.use('/api/wallet', walletRoute);
   app.use('/api/payments', paymentEntryRoute);
   app.use('/api/payment-records', paymentRecordRoute);
+  app.use('/api/payouts', payoutRoute);
 
   // Root API route
   app.get('/api', (req, res) => {
@@ -265,6 +267,15 @@ function startWorker() {
   const server = app.listen(PORT, () => {
     const modeLabel = cluster.worker ? `Worker #${cluster.worker.id} (PID ${process.pid})` : `Single process (PID ${process.pid})`;
     console.log(`[Express] ${modeLabel} running on port ${PORT} in ${process.env.NODE_ENV || 'development'} mode`);
+
+    // Cluster-safe daily partner payout eligibility sweep. Every worker starts
+    // the timer, but a MongoDB lock guarantees the sweep runs once per day.
+    try {
+      const { startPayoutScheduler } = require('./utils/payoutScheduler');
+      startPayoutScheduler();
+    } catch (schedulerError) {
+      console.error('[PayoutScheduler] Failed to start:', schedulerError.message);
+    }
   });
 
   let workerShuttingDown = false;
@@ -279,6 +290,12 @@ function startWorker() {
     forceExit.unref();
 
     server.close(async () => {
+      try {
+        const { stopPayoutScheduler } = require('./utils/payoutScheduler');
+        stopPayoutScheduler();
+      } catch (err) {
+        // Scheduler may not have been started.
+      }
       try {
         await disconnectDB();
       } catch (err) {

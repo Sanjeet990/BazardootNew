@@ -12,16 +12,38 @@ import {
   X,
   ArrowUpRight,
   ArrowDownLeft,
+  Hourglass,
+  XCircle,
+  Wallet,
+  PlayCircle,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import apiClient from '../utils/apiClient';
 import { setPageMeta } from '../utils/seo';
 import RowActionsMenu from '../components/RowActionsMenu';
 import PaymentGatewayLogo from '../components/PaymentGatewayLogo';
+import { useAuth } from '../atoms/authAtom';
 
-export default function AdminPaymentsPage({ direction = 'to_pay', onOpenOrder }) {
+const STATUS_BADGE = {
+  pending: 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400',
+  processing: 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-400',
+  in_progress: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-400',
+  paid: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400',
+  cancelled: 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400',
+};
+
+const ROLE_LABEL = {
+  customer: 'Customer',
+  seller: 'Seller',
+  franchise: 'Franchise',
+  delivery_partner: 'Delivery Partner',
+};
+
+export default function AdminPaymentsPage({ direction = 'to_pay', onOpenOrder, onOpenPayout }) {
+  const { activeRole } = useAuth();
   const isToPay = direction === 'to_pay';
   const pageTitle = isToPay ? 'To Pay' : 'To Receive';
+  const canRunSweep = isToPay && ['super_admin', 'admin'].includes(activeRole);
 
   useEffect(() => {
     setPageMeta({
@@ -32,15 +54,30 @@ export default function AdminPaymentsPage({ direction = 'to_pay', onOpenOrder })
   }, [pageTitle]);
 
   const [entries, setEntries] = useState([]);
-  const [summary, setSummary] = useState({ pendingTotal: 0, pendingCount: 0, paidTotal: 0, paidCount: 0 });
+  const [summary, setSummary] = useState({
+    pendingTotal: 0,
+    pendingCount: 0,
+    processingTotal: 0,
+    processingCount: 0,
+    inProgressTotal: 0,
+    inProgressCount: 0,
+    paidTotal: 0,
+    paidCount: 0,
+    cancelledTotal: 0,
+    cancelledCount: 0,
+  });
   const [loading, setLoading] = useState(true);
+  const [runningSweep, setRunningSweep] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [payeeRoleFilter, setPayeeRoleFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 15, totalPages: 1 });
 
   const [markPaidTarget, setMarkPaidTarget] = useState(null);
   const [markPaidNote, setMarkPaidNote] = useState('');
+  const [markPaidReference, setMarkPaidReference] = useState('');
+  const [markPaidChannel, setMarkPaidChannel] = useState('bank');
   const [submittingPaid, setSubmittingPaid] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -57,6 +94,7 @@ export default function AdminPaymentsPage({ direction = 'to_pay', onOpenOrder })
         params: {
           direction,
           status: statusFilter,
+          payeeRole: payeeRoleFilter === 'all' ? undefined : payeeRoleFilter,
           search: search.trim(),
           page,
           limit: 15,
@@ -70,7 +108,7 @@ export default function AdminPaymentsPage({ direction = 'to_pay', onOpenOrder })
     } finally {
       setLoading(false);
     }
-  }, [direction, statusFilter, search, page, pageTitle]);
+  }, [direction, statusFilter, payeeRoleFilter, search, page, pageTitle]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -79,16 +117,45 @@ export default function AdminPaymentsPage({ direction = 'to_pay', onOpenOrder })
     return () => clearTimeout(t);
   }, [fetchEntries]);
 
+  const handleRunSweep = async () => {
+    setRunningSweep(true);
+    try {
+      const res = await apiClient.post('/api/payouts/run-eligibility');
+      const summary = res.data?.data || {};
+      const released = Number(summary.releasedEntries || 0);
+      const scanned = Number(summary.scanned || 0);
+      toast.success(
+        released > 0
+          ? `Eligibility sweep done: ${released} payout(s) released (${scanned} delivered order(s) scanned).`
+          : `Eligibility sweep done: no new payouts released (${scanned} delivered order(s) scanned).`
+      );
+      fetchEntries();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to run payout eligibility sweep.');
+    } finally {
+      setRunningSweep(false);
+    }
+  };
+
   const handleConfirmMarkPaid = async () => {
     if (!markPaidTarget) return;
+    const isPartnerPayout = markPaidTarget.entryType === 'partner_payout';
+    if (isPartnerPayout && !markPaidReference.trim()) {
+      toast.warning('A payment reference number is required for partner payouts.');
+      return;
+    }
     setSubmittingPaid(true);
     try {
       const res = await apiClient.patch(`/api/payments/${markPaidTarget._id}/mark-paid`, {
         note: markPaidNote.trim(),
+        referenceNumber: markPaidReference.trim(),
+        channel: markPaidChannel,
       });
       toast.success(res.data?.message || 'Marked as paid.');
       setMarkPaidTarget(null);
       setMarkPaidNote('');
+      setMarkPaidReference('');
+      setMarkPaidChannel('bank');
       fetchEntries();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to mark as paid.');
@@ -132,21 +199,28 @@ export default function AdminPaymentsPage({ direction = 'to_pay', onOpenOrder })
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {isToPay
-                ? 'Pending refunds and payouts owed to customers (e.g., cancelled non-COD orders when wallet is disabled)'
+                ? 'Eligible partner payouts (sellers, franchises, delivery partners) plus pending customer refunds'
                 : 'Pending receivables owed to the platform'}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {isToPay && (
+            <div className="px-3 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200/70 dark:border-sky-900/50">
+              <span className="text-sky-700 dark:text-sky-300 font-bold">
+                Payouts ({summary.processingCount || 0}): ₹{Number(summary.processingTotal || 0).toFixed(2)}
+              </span>
+            </div>
+          )}
           <div className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/50">
             <span className="text-amber-700 dark:text-amber-300 font-bold">
-              Pending ({summary.pendingCount}): ₹{Number(summary.pendingTotal || 0).toFixed(2)}
+              Pending ({summary.pendingCount || 0}): ₹{Number(summary.pendingTotal || 0).toFixed(2)}
             </span>
           </div>
           <div className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-900/50">
             <span className="text-emerald-700 dark:text-emerald-300 font-bold">
-              Paid ({summary.paidCount}): ₹{Number(summary.paidTotal || 0).toFixed(2)}
+              Paid ({summary.paidCount || 0}): ₹{Number(summary.paidTotal || 0).toFixed(2)}
             </span>
           </div>
         </div>
@@ -176,16 +250,49 @@ export default function AdminPaymentsPage({ direction = 'to_pay', onOpenOrder })
           }}
           className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200"
         >
-          <option value="all">All Statuses</option>
-          <option value="pending">Pending</option>
+          <option value="all">{isToPay ? 'Actionable Queue' : 'All Statuses'}</option>
+          <option value="processing">Processing (Partner Payouts)</option>
+          <option value="pending">Pending (Refunds)</option>
+          <option value="in_progress">In Progress</option>
           <option value="paid">Paid</option>
+          <option value="cancelled">Cancelled</option>
         </select>
+
+        {isToPay && (
+          <select
+            value={payeeRoleFilter}
+            onChange={(e) => {
+              setPayeeRoleFilter(e.target.value);
+              setPage(1);
+            }}
+            className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200"
+          >
+            <option value="all">All Payees</option>
+            <option value="seller">Sellers</option>
+            <option value="franchise">Franchises</option>
+            <option value="delivery_partner">Delivery Partners</option>
+            <option value="customer">Customers (Refunds)</option>
+          </select>
+        )}
+
+        {canRunSweep && (
+          <button
+            type="button"
+            onClick={handleRunSweep}
+            disabled={runningSweep}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-100 dark:hover:bg-amber-900/40 disabled:opacity-60 self-start md:self-auto"
+            title="Manually check delivered orders whose return window + 3-day cooling-off has passed and move them to Processing"
+          >
+            <PlayCircle className={`w-4 h-4 ${runningSweep ? 'animate-pulse' : ''}`} />
+            <span>{runningSweep ? 'Checking...' : 'Run Eligibility Sweep'}</span>
+          </button>
+        )}
 
         <button
           type="button"
           onClick={fetchEntries}
           className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 self-start md:self-auto"
-          title="Refresh"
+          title="Refresh list"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
         </button>
@@ -220,16 +327,32 @@ export default function AdminPaymentsPage({ direction = 'to_pay', onOpenOrder })
               ) : (
                 entries.map((entry) => {
                   const isPaid = entry.status === 'paid';
+                  const isCancelled = entry.status === 'cancelled';
+                  const isPartnerPayout = entry.entryType === 'partner_payout';
+                  const statusClass = STATUS_BADGE[entry.status] || STATUS_BADGE.pending;
                   const rowActions = [];
 
-                  if (!isPaid) {
+                  if (!isPaid && !isCancelled) {
                     rowActions.push({
-                      label: 'Mark Paid',
+                      label:
+                        isPartnerPayout && entry.direction === 'to_receive'
+                          ? 'Mark Received'
+                          : 'Mark Paid',
                       icon: CheckCircle2,
                       onClick: () => {
                         setMarkPaidNote('');
+                        setMarkPaidReference('');
+                        setMarkPaidChannel('bank');
                         setMarkPaidTarget(entry);
                       },
+                    });
+                  }
+
+                  if (isPartnerPayout && onOpenPayout) {
+                    rowActions.push({
+                      label: entry.direction === 'to_receive' ? 'View Recovery' : 'View Payout',
+                      icon: Wallet,
+                      onClick: () => onOpenPayout(entry._id),
                     });
                   }
 
@@ -241,30 +364,42 @@ export default function AdminPaymentsPage({ direction = 'to_pay', onOpenOrder })
                     });
                   }
 
-                  rowActions.push({
-                    label: 'Delete',
-                    icon: Trash2,
-                    variant: 'danger',
-                    onClick: () => setDeleteTarget(entry),
-                  });
+                  if (!isPaid) {
+                    rowActions.push({
+                      label: 'Delete',
+                      icon: Trash2,
+                      variant: 'danger',
+                      onClick: () => setDeleteTarget(entry),
+                    });
+                  }
+
+                  const openRow = () => {
+                    if (isPartnerPayout && onOpenPayout) onOpenPayout(entry._id);
+                    else if (entry.orderId && onOpenOrder) onOpenOrder(entry.orderId);
+                  };
+
+                  const commission = entry.breakdown?.commission || {};
 
                   return (
                     <tr
                       key={entry._id}
-                      onClick={() => {
-                        if (entry.orderId && onOpenOrder) onOpenOrder(entry.orderId);
-                      }}
+                      onClick={openRow}
                       className={`even:bg-slate-50 dark:even:bg-slate-800/50 hover:bg-sky-50/60 dark:hover:bg-sky-950/20 transition-colors ${
-                        entry.orderId && onOpenOrder ? 'cursor-pointer' : ''
+                        (isPartnerPayout && onOpenPayout) || (entry.orderId && onOpenOrder) ? 'cursor-pointer' : ''
                       }`}
                     >
                       <td className="py-3 px-4">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="font-extrabold font-mono text-slate-900 dark:text-white">
                             {entry.orderNumber || 'MANUAL'}
                           </span>
+                          {isPartnerPayout && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-[10px] font-bold uppercase">
+                              {ROLE_LABEL[entry.payeeRole] || entry.payeeRole}
+                            </span>
+                          )}
                           <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">
-                            {entry.userName || 'Customer'}
+                            {entry.userName || (isPartnerPayout ? ROLE_LABEL[entry.payeeRole] : 'Customer')}
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
@@ -275,24 +410,36 @@ export default function AdminPaymentsPage({ direction = 'to_pay', onOpenOrder })
                           <span className="font-bold text-slate-900 dark:text-white">
                             ₹{Number(entry.amount || 0).toFixed(2)}
                           </span>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
-                              isPaid
-                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
-                                : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400'
-                            }`}
-                          >
-                            {entry.status}
+                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${statusClass}`}>
+                            {String(entry.status || '').replace(/_/g, ' ')}
                           </span>
                         </div>
                       </td>
 
                       <td className="py-3 px-4 hidden md:table-cell max-w-xs">
-                        <p className="text-slate-700 dark:text-slate-200 line-clamp-2">
-                          {entry.reason || '—'}
-                        </p>
-                        {entry.note && (
-                          <p className="text-[11px] text-slate-400 truncate mt-0.5">Note: {entry.note}</p>
+                        {isPartnerPayout ? (
+                          <>
+                            <p className="text-slate-700 dark:text-slate-200 line-clamp-2">
+                              {commission.type === 'percent'
+                                ? `${commission.value}% commission on ₹${Number(entry.breakdown?.netGoods || 0).toFixed(2)}`
+                                : `Flat ₹${Number(commission.value || commission.amount || 0).toFixed(2)} commission`}
+                            </p>
+                            <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                              Net payable ₹{Number(entry.breakdown?.netPayable || entry.amount || 0).toFixed(2)}
+                              {entry.breakdown?.shippingDeduction
+                                ? ` • Shipping ₹${Number(entry.breakdown.shippingDeduction).toFixed(2)}`
+                                : ''}
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <p className="text-slate-700 dark:text-slate-200 line-clamp-2">
+                              {entry.reason || '—'}
+                            </p>
+                            {entry.note && (
+                              <p className="text-[11px] text-slate-400 truncate mt-0.5">Note: {entry.note}</p>
+                            )}
+                          </>
                         )}
                       </td>
 
@@ -304,26 +451,35 @@ export default function AdminPaymentsPage({ direction = 'to_pay', onOpenOrder })
                           {entry.paymentMethod && (
                             <PaymentGatewayLogo gatewayId={entry.paymentMethod} name={entry.paymentMethod} size="xs" />
                           )}
-                          <span>{entry.paymentMethod || 'manual'}</span>
+                          <span>{entry.paymentMethod || (entry.paidAt ? 'settled' : 'manual')}</span>
                         </div>
                       </td>
 
                       <td className="py-3 px-4 hidden md:table-cell">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase ${
-                            isPaid
-                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
-                              : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400'
-                          }`}
-                        >
-                          {isPaid ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
-                          <span>{entry.status}</span>
+                        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase ${statusClass}`}>
+                          {isPaid ? (
+                            <CheckCircle2 className="w-3 h-3" />
+                          ) : entry.status === 'cancelled' ? (
+                            <XCircle className="w-3 h-3" />
+                          ) : entry.status === 'processing' ? (
+                            <Hourglass className="w-3 h-3" />
+                          ) : (
+                            <Clock className="w-3 h-3" />
+                          )}
+                          <span>{String(entry.status || '').replace(/_/g, ' ')}</span>
                         </span>
                         <p className="text-[10px] text-slate-400 mt-0.5">
                           {isPaid && entry.paidAt
                             ? `Paid ${new Date(entry.paidAt).toLocaleDateString()}`
-                            : new Date(entry.createdAt).toLocaleDateString()}
+                            : entry.eligibleAt
+                              ? `Eligible ${new Date(entry.eligibleAt).toLocaleDateString()}`
+                              : new Date(entry.createdAt).toLocaleDateString()}
                         </p>
+                        {entry.referenceNumber && (
+                          <p className="text-[10px] text-slate-400 font-mono truncate">
+                            Ref: {entry.referenceNumber}
+                          </p>
+                        )}
                       </td>
 
                       <td
@@ -377,7 +533,10 @@ export default function AdminPaymentsPage({ direction = 'to_pay', onOpenOrder })
             <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4 shadow-xl">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  Mark Payment as Paid (₹{Number(markPaidTarget.amount || 0).toFixed(2)})
+                  {markPaidTarget.direction === 'to_receive'
+                    ? 'Mark Recovery as Received'
+                    : `Mark ${markPaidTarget.entryType === 'partner_payout' ? 'Payout' : 'Payment'} as Paid`}{' '}
+                  (₹{Number(markPaidTarget.amount || 0).toFixed(2)})
                 </h3>
                 <button
                   type="button"
@@ -388,14 +547,53 @@ export default function AdminPaymentsPage({ direction = 'to_pay', onOpenOrder })
                 </button>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                Confirming payout for{' '}
-                <strong>{markPaidTarget.orderNumber || markPaidTarget.userName || 'this entry'}</strong>.
+                Confirming {markPaidTarget.direction === 'to_receive' ? 'recovery' : 'payout'} for{' '}
+                <strong>{markPaidTarget.orderNumber || markPaidTarget.userName || 'this entry'}</strong>
+                {markPaidTarget.entryType === 'partner_payout' && (
+                  <span className="ml-1 text-violet-600 dark:text-violet-400 font-bold">
+                    ({ROLE_LABEL[markPaidTarget.payeeRole] || markPaidTarget.payeeRole})
+                  </span>
+                )}
+                .
               </p>
+
+              {markPaidTarget.entryType === 'partner_payout' && (
+                <>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Payment Reference <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={markPaidReference}
+                      onChange={(e) => setMarkPaidReference(e.target.value)}
+                      placeholder="UTR / NEFT / UPI reference"
+                      className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Settlement Channel
+                    </label>
+                    <select
+                      value={markPaidChannel}
+                      onChange={(e) => setMarkPaidChannel(e.target.value)}
+                      className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    >
+                      <option value="bank">Bank Transfer</option>
+                      <option value="upi">UPI</option>
+                      <option value="cash">Cash</option>
+                      <option value="cheque">Cheque</option>
+                    </select>
+                  </div>
+                </>
+              )}
+
               <textarea
                 rows={2}
                 value={markPaidNote}
                 onChange={(e) => setMarkPaidNote(e.target.value)}
-                placeholder="Optional transaction reference / note (e.g., UTR / NEFT ref)"
+                placeholder="Optional note for the audit trail"
                 className="w-full rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-900 dark:text-white"
               />
               <div className="flex justify-end gap-2">
